@@ -149,19 +149,20 @@ private struct ArtImage: View {
 
 struct DockWidgetView: View {
     @Environment(\.widgetFamily) var family
+    @Environment(\.widgetContentMargins) private var systemMargins
     let entry: DockEntry
 
     var body: some View {
         Group {
             if let game = entry.selected {
                 switch family {
-                case .systemSmall: small(game)
-                case .systemMedium: medium(game)
-                case .systemLarge: large
+                case .systemSmall: small(game).padding(systemMargins)
+                case .systemMedium: medium(game).padding(systemMargins)
+                case .systemLarge: large.padding(systemMargins)
                 default: extraLarge(game)
                 }
             } else {
-                empty
+                empty.padding(systemMargins)
             }
         }
         .containerBackground(for: .widget) { Color.clear }
@@ -202,8 +203,8 @@ struct DockWidgetView: View {
         .buttonStyle(.plain)
     }
 
-    private func iconRow(size: CGFloat, window: Int) -> some View {
-        HStack(spacing: 10) {
+    private func iconRow(size: CGFloat, window: Int, spacing: CGFloat = 10) -> some View {
+        HStack(spacing: spacing) {
             ForEach(visibleIndices(window), id: \.self) { idx in
                 let game = entry.games[idx]
                 let isSelected = idx == entry.selectedIndex
@@ -235,54 +236,87 @@ struct DockWidgetView: View {
         }
     }
 
+    // Extra large: the widget's own background is clear and has no system margins. A rounded panel,
+    // inset 10% top and bottom, is drawn here, so the character art (full widget height) rises
+    // above and below it. Layers, back to front: panel, carousel, art, arrows and text.
     private func extraLarge(_ game: DockGame) -> some View {
-        ZStack(alignment: .topLeading) {
-            // Character art: taller than the widget, centred ~75% across, so it runs off the
-            // top and bottom edges. (Widgets are clipped to their frame, so it can't go further.)
-            GeometryReader { geo in
+        GeometryReader { geo in
+            let w = geo.size.width, h = geo.size.height
+            let inset = (h * 0.10).rounded()
+            let iconSize: CGFloat = 88
+            let rowHeight = iconSize + 6 + 7          // selected icon grows by 6, plus the indicator
+            let header = Text("RECOMPDOCK").font(.system(size: 10, weight: .heavy))
+
+            ZStack(alignment: .topLeading) {
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .fill(Color.black.opacity(0.42))
+                    .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .stroke(Color.white.opacity(0.14), lineWidth: 1))
+                    .frame(width: w, height: h - 2 * inset)
+                    .offset(y: inset)
+
+                // Carousel across the full width (behind the art).
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) { badge; countLabel }
+                    HStack(spacing: 0) {
+                        Spacer(minLength: 44)
+                        iconRow(size: iconSize, window: min(entry.games.count, 5), spacing: 14)
+                        Spacer(minLength: 44)
+                    }
+                    .frame(height: rowHeight)
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, inset + 12)
+
+                // Character art: full widget height, centred ~75% across.
                 if let hero = game.heroArt() {
-                    let h = geo.size.height * 1.2
                     ArtImage(image: hero, mode: .fit)
-                        .frame(maxWidth: geo.size.width * 0.5, maxHeight: h)
+                        .frame(maxWidth: w * 0.5, maxHeight: h)
                         .shadow(color: .black.opacity(0.45), radius: 12, y: 4)
-                        .position(x: geo.size.width * 0.75, y: geo.size.height * 0.5)
+                        .position(x: w * 0.75, y: h / 2)
                 } else if let icon = game.icon() {
                     ArtImage(image: icon, mode: .fit)
-                        .frame(width: 180, height: 180)
-                        .clipShape(RoundedRectangle(cornerRadius: 40, style: .continuous))
-                        .position(x: geo.size.width * 0.75, y: geo.size.height * 0.5)
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 8) { badge; countLabel }
-
-                HStack(spacing: 10) {
-                    if entry.games.count > 3 { arrow(-1) }
-                    iconRow(size: 96, window: 3)
-                    if entry.games.count > 3 { arrow(1) }
+                        .frame(width: 160, height: 160)
+                        .clipShape(RoundedRectangle(cornerRadius: 36, style: .continuous))
+                        .position(x: w * 0.75, y: h / 2)
                 }
 
-                Spacer(minLength: 0)
-
-                HStack(alignment: .bottom, spacing: 14) {
-                    if let box = game.boxArt() {
-                        ArtImage(image: box, mode: .fit)
-                            .frame(maxWidth: 92, maxHeight: 132)
-                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                // Arrows at the far edges, lined up with the carousel (same spacing, header hidden).
+                if entry.games.count > 1 {
+                    VStack(spacing: 8) {
+                        header.padding(.vertical, 4).hidden()
+                        HStack { arrow(-1); Spacer(); arrow(1) }
+                            .frame(height: rowHeight)
                     }
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(game.title).font(.system(size: 16, weight: .bold)).lineLimit(2)
-                        Text(game.meta).font(.system(size: 9.5, weight: .bold)).tracking(0.6).foregroundStyle(.secondary)
-                            .lineLimit(1)
-                        Text(game.desc).font(.system(size: 11)).foregroundStyle(.primary.opacity(0.86))
-                            .lineLimit(3).padding(.bottom, 4)
-                        playButton(game)
-                    }
-                    .frame(maxWidth: 260, alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .padding(.top, inset + 12)
                 }
+
+                // Cover, title, text and Play, bottom left of the panel.
+                VStack {
+                    Spacer(minLength: 0)
+                    HStack(alignment: .bottom, spacing: 12) {
+                        if let box = game.boxArt() {
+                            ArtImage(image: box, mode: .fit)
+                                .frame(maxWidth: 70, maxHeight: 100)
+                                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        }
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(game.title).font(.system(size: 15, weight: .bold)).lineLimit(1)
+                            Text(game.meta).font(.system(size: 9, weight: .bold)).tracking(0.6)
+                                .foregroundStyle(.secondary).lineLimit(1)
+                            Text(game.desc).font(.system(size: 10.5)).foregroundStyle(.primary.opacity(0.86))
+                                .lineLimit(2).padding(.bottom, 3)
+                            playButton(game)
+                        }
+                        .frame(maxWidth: 250, alignment: .leading)
+                    }
+                }
+                .padding(.leading, 16)
+                .padding(.bottom, inset + 12)
+                .frame(width: w * 0.56, height: h, alignment: .leading)
             }
-            .padding(16)
+            .frame(width: w, height: h)
         }
     }
 
@@ -363,5 +397,6 @@ struct RecompDockWidget: Widget {
         .configurationDisplayName("RecompDock")
         .description("Launch the game apps you already have, right from the desktop.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge])
+        .contentMarginsDisabled()
     }
 }
