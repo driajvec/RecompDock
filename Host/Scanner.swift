@@ -117,23 +117,54 @@ final class GameLibrary: ObservableObject {
     }
 
     /// Writes the app's own icon as a 256 px PNG and returns its path.
+    /// Standard macOS icons sit inside a transparent margin (and a soft shadow); that margin is
+    /// trimmed so app icons fill their tile the same way full-bleed artwork does.
     private func exportIcon(for app: URL, id: String) -> String? {
         let safe = id.replacingOccurrences(of: "[^A-Za-z0-9._-]", with: "_", options: .regularExpression)
         let dest = DockPaths.iconsDir.appendingPathComponent("\(safe).png")
         let icon = NSWorkspace.shared.icon(forFile: app.path)
-        let size = 256
+
+        guard let full = bitmap(size: 512, draw: { icon.draw(in: NSRect(x: 0, y: 0, width: 512, height: 512)) }),
+              let cg = full.cgImage else { return nil }
+        let crop = opaqueSquare(in: full) ?? CGRect(x: 0, y: 0, width: 512, height: 512)
+        guard let trimmed = cg.cropping(to: crop),
+              let out = bitmap(size: 256, draw: {
+                  NSGraphicsContext.current?.cgContext.draw(trimmed, in: CGRect(x: 0, y: 0, width: 256, height: 256))
+              }),
+              let png = out.representation(using: .png, properties: [:]) else { return nil }
+        if (try? Data(contentsOf: dest)) != png {
+            try? png.write(to: dest, options: .atomic)
+        }
+        return dest.path
+    }
+
+    private func bitmap(size: Int, draw: () -> Void) -> NSBitmapImageRep? {
         guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size,
                                          bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                          colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-        icon.draw(in: NSRect(x: 0, y: 0, width: size, height: size))
+        draw()
         NSGraphicsContext.restoreGraphicsState()
-        guard let png = rep.representation(using: .png, properties: [:]) else { return nil }
-        if (try? Data(contentsOf: dest)) != png {
-            try? png.write(to: dest, options: .atomic)
+        return rep
+    }
+
+    /// The square (in image coordinates, top-left origin) around the icon's nearly opaque pixels,
+    /// or nil when the icon already fills the canvas.
+    private func opaqueSquare(in rep: NSBitmapImageRep) -> CGRect? {
+        let w = rep.pixelsWide, h = rep.pixelsHigh
+        var minX = w, minY = h, maxX = -1, maxY = -1
+        for y in 0..<h {
+            for x in 0..<w where (rep.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.97 {
+                minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
+            }
         }
-        return dest.path
+        guard maxX >= 0 else { return nil }
+        let side = max(maxX - minX + 1, maxY - minY + 1)
+        guard side < w - 8 else { return nil }
+        let cx = (minX + maxX + 1) / 2, cy = (minY + maxY + 1) / 2
+        let x = max(0, min(w - side, cx - side / 2)), y = max(0, min(h - side, cy - side / 2))
+        return CGRect(x: x, y: y, width: side, height: side)
     }
 
     // MARK: Watching

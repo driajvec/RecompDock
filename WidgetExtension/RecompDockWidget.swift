@@ -54,7 +54,7 @@ private func image(at path: String?, maxPixels: Int) -> NSImage? {
 }
 
 extension DockGame {
-    func icon() -> NSImage? { image(at: iconPath, maxPixels: 200) }
+    func icon() -> NSImage? { image(at: iconPath, maxPixels: 256) }
     func boxArt() -> NSImage? { image(at: boxPath, maxPixels: 300) }
     func heroArt() -> NSImage? { image(at: heroPath, maxPixels: 620) }
 }
@@ -239,7 +239,7 @@ struct DockWidgetView: View {
 
                 HStack(spacing: 10) {
                     if entry.games.count > 1 { arrow(-1) }
-                    iconRow(size: 72, window: 4)
+                    iconRow(size: 96, window: 4)
                     if entry.games.count > 1 { arrow(1) }
                 }
 
@@ -303,7 +303,7 @@ struct DockWidgetView: View {
     private func medium(_ game: DockGame) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                iconRow(size: 50, window: 4)
+                iconRow(size: 62, window: 4)
                 Spacer(minLength: 0)
             }
             Spacer(minLength: 0)
