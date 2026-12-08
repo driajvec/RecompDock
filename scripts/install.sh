@@ -17,6 +17,11 @@ xcodebuild -project RecompDock.xcodeproj -scheme RecompDock -configuration Relea
 
 app=build/Build/Products/Release/RecompDock.app
 dest=/Applications/RecompDock.app
+lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+
+# Keep macOS from treating the build output as a second copy of the app and widget.
+"$lsregister" -u "$app" 2>/dev/null || true
+pluginkit -r "$app/Contents/PlugIns/RecompDockWidget.appex" 2>/dev/null || true
 
 bundle_id=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Contents/Info.plist")
 if [[ -e "$dest" ]]; then
@@ -27,12 +32,19 @@ if [[ -e "$dest" ]]; then
   fi
 fi
 
+# Stage the new copy next to the old one and swap with renames, so there is never a moment
+# without an app around the widget (macOS's widget service drops widgets that lose their app).
+staged=/Applications/.RecompDock.app.new
+old=/Applications/.RecompDock.app.old
+rm -rf "$staged" "$old"
+ditto "$app" "$staged"
 pkill -f "$dest/Contents/MacOS/RecompDock" 2>/dev/null || true
-rm -rf "$dest"
-cp -R "$app" "$dest"
+[[ -e "$dest" ]] && mv "$dest" "$old"
+mv "$staged" "$dest"
+rm -rf "$old"
 
-# Tell macOS about the new widget and URL scheme, then start the menu bar app.
-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$dest"
+# Tell macOS about the new widget and URL scheme, then start the menu bar app (it asks the widget to reload).
+"$lsregister" -f "$dest"
 pluginkit -a "$dest/Contents/PlugIns/RecompDockWidget.appex"
 open "$dest"
 
