@@ -241,13 +241,16 @@ struct DockWidgetView: View {
     private func extraLarge(_ game: DockGame) -> some View {
         GeometryReader { geo in
             let w = geo.size.width, h = geo.size.height
-            let top: CGFloat = 46
+            let top: CGFloat = 16
             let iconSize: CGFloat = 88
             let rowHeight = iconSize + 6 + 7          // selected icon grows by 6, plus the indicator
             let headerHeight: CGFloat = 22
-            let coverTop = top + headerHeight + 8 + rowHeight + 10
-            let coverHeight = h - coverTop - 14
-            let coverWidth = (coverHeight * 0.62).rounded()
+            let infoTop = top + headerHeight + 8 + rowHeight + 10
+            let infoHeight = h - infoTop - 14         // room below the carousel, down to the bottom
+            let coverHeight: CGFloat = 140
+            let coverWidth: CGFloat = 87
+            // Text runs from the cover to just short of where the character art can start (half width).
+            let textWidth = w * 0.5 - (14 + coverWidth + 14) - 8
             let header = Text("RECOMPDOCK").font(.system(size: 10, weight: .heavy))
 
             ZStack(alignment: .topLeading) {
@@ -289,24 +292,26 @@ struct DockWidgetView: View {
                     .padding(.top, top)
                 }
 
-                // Cover filling the area below the carousel; title, info and Play to its right.
+                // Cover, then title, info, description and Play using the room below the carousel.
                 HStack(alignment: .bottom, spacing: 14) {
                     ArtImage(image: game.boxArt() ?? game.icon(), mode: .fit)
                         .frame(maxWidth: coverWidth, maxHeight: coverHeight, alignment: .bottom)
                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                         .frame(width: coverWidth, height: coverHeight, alignment: .bottom)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(game.title).font(.system(size: 15, weight: .bold)).lineLimit(1)
-                        Text(game.meta).font(.system(size: 9, weight: .bold)).tracking(0.6)
-                            .foregroundStyle(.secondary).lineLimit(1)
-                        Text(game.desc).font(.system(size: 10.5)).foregroundStyle(.primary.opacity(0.86))
-                            .lineLimit(2).padding(.bottom, 3)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Spacer(minLength: 0)
+                        Text(game.title).font(.system(size: 18, weight: .bold))
+                            .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                        Text(game.meta).font(.system(size: 10, weight: .bold)).tracking(0.5)
+                            .foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                        Text(game.desc).font(.system(size: 12)).foregroundStyle(.primary.opacity(0.88))
+                            .lineLimit(4).padding(.bottom, 4)
                         playButton(game)
                     }
-                    .frame(maxWidth: 250, alignment: .leading)
+                    .frame(width: textWidth, height: infoHeight, alignment: .bottomLeading)
                 }
                 .padding(.leading, 14)
-                .offset(y: coverTop)
+                .offset(y: infoTop)
             }
             .frame(width: w, height: h, alignment: .topLeading)
         }
