@@ -1,0 +1,44 @@
+name: RecompDock
+options:
+  deploymentTarget:
+    macOS: "15.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Ad-hoc signing: no Apple developer account needed to build and run locally.
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+    DEVELOPMENT_TEAM: ""
+    ENABLE_HARDENED_RUNTIME: NO
+    CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+targets:
+  RecompDock:
+    type: application
+    platform: macOS
+    sources:
+      - path: Host
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_NAME: RecompDock
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.driajvec.recompdock
+        INFOPLIST_FILE: Host/Info.plist
+    dependencies:
+      - target: RecompDockWidget
+        embed: true
+  RecompDockWidget:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: WidgetExtension
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_NAME: RecompDockWidget
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.driajvec.recompdock.widget
+        INFOPLIST_FILE: WidgetExtension/Info.plist
+        CODE_SIGN_ENTITLEMENTS: WidgetExtension/Widget.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES

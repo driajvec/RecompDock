@@ -1,0 +1,196 @@
+import AppKit
+import WidgetKit
+
+/// Finds game apps, writes the catalog the widget reads, and launches games.
+@MainActor
+final class GameLibrary: ObservableObject {
+    static let shared = GameLibrary()
+
+    @Published private(set) var games: [DockGame] = []
+    @Published private(set) var lastError: String?
+
+    private var watcher: DispatchSourceFileSystemObject?
+    private var pendingRescan: DispatchWorkItem?
+
+    private static let folderKey = "gamesFolder"
+
+    var gamesFolder: URL {
+        get {
+            if let p = UserDefaults.standard.string(forKey: Self.folderKey) {
+                return URL(fileURLWithPath: p, isDirectory: true)
+            }
+            return DockPaths.defaultGamesDir
+        }
+        set {
+            UserDefaults.standard.set(newValue.path, forKey: Self.folderKey)
+            watchFolder()
+            rescan()
+        }
+    }
+
+    func start() {
+        watchFolder()
+        rescan()
+    }
+
+    // MARK: Scanning
+
+    func rescan() {
+        let folder = gamesFolder
+        var problems: [String] = []
+        var titles: [TitleOverride] = []
+        do { titles = try DockCatalogStore.loadTitles() } catch {
+            problems.append("titles.json could not be read: \(error.localizedDescription)")
+        }
+        let fm = FileManager.default
+        try? fm.createDirectory(at: DockPaths.iconsDir, withIntermediateDirectories: true)
+
+        var appURLs: [URL] = []
+        if !fm.fileExists(atPath: folder.path) {
+            problems.append("Games folder not found: \(DockPaths.display(folder.path))")
+        }
+        let items = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil,
+                                                 options: [.skipsHiddenFiles])) ?? []
+        for item in items {
+            if item.pathExtension == "app" {
+                appURLs.append(item)
+            } else if (try? item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+                // One level of sub-folders, so games can be grouped.
+                let inner = (try? fm.contentsOfDirectory(at: item, includingPropertiesForKeys: nil,
+                                                         options: [.skipsHiddenFiles])) ?? []
+                appURLs += inner.filter { $0.pathExtension == "app" }
+            }
+        }
+        for t in titles {
+            if let extra = t.app {
+                let url = URL(fileURLWithPath: DockPaths.resolve(extra))
+                if fm.fileExists(atPath: url.path), !appURLs.contains(url) { appURLs.append(url) }
+            }
+        }
+
+        var found: [DockGame] = []
+        var seen = Set<String>()
+        for url in appURLs {
+            let bundle = Bundle(url: url)
+            let info = bundle?.infoDictionary ?? [:]
+            let fileName = url.deletingPathExtension().lastPathComponent
+            let bundleID = bundle?.bundleIdentifier ?? url.path
+            let displayName = (info["CFBundleDisplayName"] as? String)
+                ?? (info["CFBundleName"] as? String) ?? fileName
+            guard seen.insert(bundleID).inserted else { continue }
+
+            let override = titles.first { t in
+                let hay = [bundleID, fileName, displayName].map { $0.lowercased() }
+                return t.match.contains { m in hay.contains { $0.contains(m.lowercased()) } }
+            }
+
+            func existing(_ p: String?) -> String? {
+                guard let p else { return nil }
+                let r = DockPaths.resolve(p)
+                return fm.fileExists(atPath: r) ? r : nil
+            }
+
+            let iconPath = existing(override?.icon) ?? exportIcon(for: url, id: bundleID)
+            let version = info["CFBundleShortVersionString"] as? String
+            found.append(DockGame(
+                id: bundleID,
+                title: override?.title ?? displayName,
+                appPath: url.path,
+                iconPath: iconPath,
+                boxPath: existing(override?.box),
+                heroPath: existing(override?.hero),
+                meta: override?.meta ?? (version.map { "VERSION \($0)" } ?? ""),
+                desc: override?.desc ?? ""))
+        }
+        found.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+
+        do {
+            try DockCatalogStore.save(DockCatalog(updated: Date(), gamesFolder: folder.path, games: found))
+        } catch {
+            problems.append("Could not save catalog: \(error.localizedDescription)")
+        }
+        lastError = problems.isEmpty ? nil : problems.joined(separator: "\n")
+        if found != games {
+            games = found
+        }
+        WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)
+    }
+
+    /// Writes the app's own icon as a 256 px PNG and returns its path.
+    private func exportIcon(for app: URL, id: String) -> String? {
+        let safe = id.replacingOccurrences(of: "[^A-Za-z0-9._-]", with: "_", options: .regularExpression)
+        let dest = DockPaths.iconsDir.appendingPathComponent("\(safe).png")
+        let icon = NSWorkspace.shared.icon(forFile: app.path)
+        let size = 256
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size,
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        icon.draw(in: NSRect(x: 0, y: 0, width: size, height: size))
+        NSGraphicsContext.restoreGraphicsState()
+        guard let png = rep.representation(using: .png, properties: [:]) else { return nil }
+        if (try? Data(contentsOf: dest)) != png {
+            try? png.write(to: dest, options: .atomic)
+        }
+        return dest.path
+    }
+
+    // MARK: Watching
+
+    private func watchFolder() {
+        watcher?.cancel()
+        watcher = nil
+        let fd = open(gamesFolder.path, O_EVTONLY)
+        guard fd >= 0 else { return }
+        let src = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd,
+                                                            eventMask: [.write, .rename, .delete],
+                                                            queue: .main)
+        src.setEventHandler { [weak self] in self?.scheduleRescan() }
+        src.setCancelHandler { close(fd) }
+        src.resume()
+        watcher = src
+    }
+
+    private func scheduleRescan() {
+        pendingRescan?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.rescan() }
+        pendingRescan = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
+    }
+
+    // MARK: Launching
+
+    func launch(id: String) {
+        if games.first(where: { $0.id == id }) == nil { rescan() }
+        guard let game = games.first(where: { $0.id == id }) else {
+            NSSound.beep()
+            return
+        }
+        launch(game)
+    }
+
+    func launch(_ game: DockGame) {
+        let cfg = NSWorkspace.OpenConfiguration()
+        cfg.activates = true
+        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: game.appPath), configuration: cfg) { _, error in
+            if let error {
+                Task { @MainActor in
+                    GameLibrary.shared.lastError = "Could not open \(game.title): \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    func handle(url: URL) {
+        guard url.scheme == DockURL.scheme else { return }
+        switch url.host {
+        case "launch":
+            let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                .queryItems?.first { $0.name == "id" }?.value
+            if let id { launch(id: id) }
+        default:
+            rescan()
+        }
+    }
+}

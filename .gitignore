@@ -1,0 +1,12 @@
+.DS_Store
+build/
+DerivedData/
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+# Local art and metadata belong in ~/Library/Application Support/RecompDock, never here.
+art/
+titles.json
+*.nup
+*.key
+Host/AppIcon.icns

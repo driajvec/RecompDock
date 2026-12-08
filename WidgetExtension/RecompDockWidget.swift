@@ -1,0 +1,360 @@
+import WidgetKit
+import SwiftUI
+import AppIntents
+import AppKit
+import ImageIO
+
+// MARK: - Data
+
+private let selectedIDKey = "selectedGameID"
+
+private func loadGames() -> [DockGame] {
+    DockCatalogStore.load()?.games ?? []
+}
+
+private func selectedIndex(in games: [DockGame]) -> Int {
+    guard !games.isEmpty else { return 0 }
+    if let id = UserDefaults.standard.string(forKey: selectedIDKey),
+       let i = games.firstIndex(where: { $0.id == id }) {
+        return i
+    }
+    return 0
+}
+
+private func select(_ index: Int, in games: [DockGame]) {
+    guard !games.isEmpty else { return }
+    let n = games.count
+    let i = ((index % n) + n) % n
+    UserDefaults.standard.set(games[i].id, forKey: selectedIDKey)
+}
+
+// MARK: - Images (downsampled so the extension stays well under its memory limit)
+
+private let imageCache = NSCache<NSString, NSImage>()
+
+private func downsampled(_ url: URL, maxPixels: Int) -> NSImage? {
+    let key = "\(url.path)#\(maxPixels)" as NSString
+    if let hit = imageCache.object(forKey: key) { return hit }
+    guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+    let opts: [CFString: Any] = [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceShouldCacheImmediately: true,
+        kCGImageSourceThumbnailMaxPixelSize: maxPixels,
+    ]
+    guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
+    let img = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+    imageCache.setObject(img, forKey: key)
+    return img
+}
+
+private func image(at path: String?, maxPixels: Int) -> NSImage? {
+    guard let path else { return nil }
+    return downsampled(URL(fileURLWithPath: path), maxPixels: maxPixels)
+}
+
+extension DockGame {
+    func icon() -> NSImage? { image(at: iconPath, maxPixels: 200) }
+    func boxArt() -> NSImage? { image(at: boxPath, maxPixels: 300) }
+    func heroArt() -> NSImage? { image(at: heroPath, maxPixels: 620) }
+}
+
+// MARK: - Intents
+
+struct SelectGameIntent: AppIntent {
+    static var title: LocalizedStringResource = "Select Game"
+    static var isDiscoverable: Bool = false
+    @Parameter(title: "Index") var index: Int
+
+    init() { self.index = 0 }
+    init(index: Int) { self.index = index }
+
+    func perform() async throws -> some IntentResult {
+        select(index, in: loadGames())
+        return .result()
+    }
+}
+
+struct CycleGameIntent: AppIntent {
+    static var title: LocalizedStringResource = "Cycle Game"
+    static var isDiscoverable: Bool = false
+    @Parameter(title: "Delta") var delta: Int
+
+    init() { self.delta = 1 }
+    init(delta: Int) { self.delta = delta }
+
+    func perform() async throws -> some IntentResult {
+        let games = loadGames()
+        select(selectedIndex(in: games) + delta, in: games)
+        return .result()
+    }
+}
+
+// MARK: - Timeline
+
+struct DockEntry: TimelineEntry {
+    let date: Date
+    let games: [DockGame]
+    let selectedIndex: Int
+    var selected: DockGame? { games.indices.contains(selectedIndex) ? games[selectedIndex] : nil }
+}
+
+struct DockProvider: TimelineProvider {
+    func placeholder(in context: Context) -> DockEntry {
+        DockEntry(date: Date(), games: [], selectedIndex: 0)
+    }
+
+    private func current() -> DockEntry {
+        let games = loadGames()
+        return DockEntry(date: Date(), games: games, selectedIndex: selectedIndex(in: games))
+    }
+
+    func getSnapshot(in context: Context, completion: @escaping (DockEntry) -> Void) {
+        completion(current())
+    }
+
+    func getTimeline(in context: Context, completion: @escaping (Timeline<DockEntry>) -> Void) {
+        // The host app reloads timelines whenever the games folder changes; hourly refresh is a safety net.
+        completion(Timeline(entries: [current()], policy: .after(Date().addingTimeInterval(3600))))
+    }
+}
+
+// MARK: - Views
+
+private struct Pill: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .background(Color.black.opacity(0.32), in: Capsule())
+            .overlay(Capsule().stroke(Color.primary.opacity(0.2), lineWidth: 1))
+    }
+}
+
+private struct ArtImage: View {
+    let image: NSImage?
+    var mode: ContentMode = .fill
+    var body: some View {
+        if let image {
+            Image(nsImage: image)
+                .resizable()
+                .widgetAccentedRenderingMode(.fullColor)
+                .aspectRatio(contentMode: mode)
+        } else {
+            Color.gray.opacity(0.3)
+        }
+    }
+}
+
+struct DockWidgetView: View {
+    @Environment(\.widgetFamily) var family
+    let entry: DockEntry
+
+    var body: some View {
+        Group {
+            if let game = entry.selected {
+                switch family {
+                case .systemSmall: small(game)
+                case .systemMedium: medium(game)
+                case .systemLarge: large
+                default: extraLarge(game)
+                }
+            } else {
+                empty
+            }
+        }
+        .containerBackground(for: .widget) { Color.clear }
+    }
+
+    // Sliding window of up to `size` icons around the selection.
+    private func visibleIndices(_ size: Int) -> [Int] {
+        let total = entry.games.count
+        let window = min(size, total)
+        let start = min(max(0, entry.selectedIndex - 1), max(0, total - window))
+        return Array(start..<(start + window))
+    }
+
+    private var badge: some View {
+        Text("RECOMPDOCK")
+            .font(.system(size: 10, weight: .heavy))
+            .tracking(0.8)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(Color.black.opacity(0.32), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(Color.primary.opacity(0.18), lineWidth: 1))
+    }
+
+    private var countLabel: some View {
+        Text(entry.games.count == 1 ? "1 Game Installed" : "\(entry.games.count) Games Installed")
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(.primary.opacity(0.85))
+    }
+
+    private func arrow(_ delta: Int) -> some View {
+        Button(intent: CycleGameIntent(delta: delta)) {
+            Image(systemName: delta < 0 ? "chevron.left" : "chevron.right")
+                .font(.system(size: 12, weight: .bold))
+                .frame(width: 26, height: 26)
+                .background(Color.black.opacity(0.32), in: Circle())
+                .overlay(Circle().stroke(Color.primary.opacity(0.18), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func iconRow(size: CGFloat, window: Int) -> some View {
+        HStack(spacing: 10) {
+            ForEach(visibleIndices(window), id: \.self) { idx in
+                let game = entry.games[idx]
+                let isSelected = idx == entry.selectedIndex
+                Button(intent: SelectGameIntent(index: idx)) {
+                    VStack(spacing: 4) {
+                        ArtImage(image: game.icon())
+                            .frame(width: isSelected ? size + 6 : size, height: isSelected ? size + 6 : size)
+                            .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
+                            .opacity(isSelected ? 1 : 0.8)
+                        Capsule()
+                            .fill(isSelected ? Color.primary.opacity(0.9) : Color.clear)
+                            .frame(width: 22, height: 3)
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func playButton(_ game: DockGame) -> some View {
+        Link(destination: DockURL.launch(game)) {
+            HStack(spacing: 6) {
+                Image(systemName: "play.fill").font(.system(size: 10))
+                Text("Play").font(.system(size: 12, weight: .bold))
+            }
+            .padding(.horizontal, 15)
+            .padding(.vertical, 6)
+            .modifier(Pill())
+        }
+    }
+
+    private func extraLarge(_ game: DockGame) -> some View {
+        HStack(alignment: .bottom, spacing: 6) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) { badge; countLabel }
+
+                HStack(spacing: 10) {
+                    if entry.games.count > 1 { arrow(-1) }
+                    iconRow(size: 72, window: 4)
+                    if entry.games.count > 1 { arrow(1) }
+                }
+
+                Spacer(minLength: 0)
+
+                HStack(alignment: .bottom, spacing: 14) {
+                    if let box = game.boxArt() {
+                        ArtImage(image: box, mode: .fit)
+                            .frame(maxWidth: 96, maxHeight: 142)
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(game.title).font(.system(size: 16, weight: .bold)).lineLimit(2)
+                        Text(game.meta).font(.system(size: 9.5, weight: .bold)).tracking(0.6).foregroundStyle(.secondary)
+                        Text(game.desc).font(.system(size: 11)).foregroundStyle(.primary.opacity(0.86))
+                            .lineLimit(3).padding(.bottom, 4)
+                        playButton(game)
+                    }
+                    .frame(maxWidth: 310, alignment: .leading)
+                }
+            }
+            .padding(16)
+
+            Spacer(minLength: 0)
+
+            if let hero = game.heroArt() {
+                ArtImage(image: hero, mode: .fit)
+                    .frame(maxWidth: 230, maxHeight: 305, alignment: .bottomTrailing)
+                    .shadow(color: .black.opacity(0.45), radius: 10, y: 4)
+                    .padding(.trailing, 6)
+                    .padding(.bottom, 4)
+            } else if let icon = game.icon() {
+                ArtImage(image: icon, mode: .fit)
+                    .frame(width: 180, height: 180)
+                    .padding(24)
+            }
+        }
+    }
+
+    private var large: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack { badge; Spacer(); countLabel }
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
+                ForEach(Array(entry.games.prefix(4).enumerated()), id: \.offset) { _, game in
+                    Link(destination: DockURL.launch(game)) {
+                        VStack(spacing: 6) {
+                            ArtImage(image: game.icon())
+                                .frame(width: 96, height: 96)
+                                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            Text(game.title).font(.system(size: 11, weight: .semibold))
+                                .lineLimit(1).truncationMode(.tail)
+                        }
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+    }
+
+    private func medium(_ game: DockGame) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                iconRow(size: 50, window: 4)
+                Spacer(minLength: 0)
+            }
+            Spacer(minLength: 0)
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(game.title).font(.system(size: 13, weight: .bold)).lineLimit(1)
+                    Text(game.meta).font(.system(size: 8.5, weight: .bold)).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 6)
+                playButton(game)
+            }
+        }
+        .padding(14)
+    }
+
+    private func small(_ game: DockGame) -> some View {
+        VStack(spacing: 8) {
+            ArtImage(image: game.icon())
+                .frame(width: 76, height: 76)
+                .clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
+            Text(game.title).font(.system(size: 11, weight: .bold)).lineLimit(2).multilineTextAlignment(.center)
+            HStack(spacing: 8) {
+                if entry.games.count > 1 { arrow(-1) }
+                if entry.games.count > 1 { arrow(1) }
+            }
+        }
+        .padding(10)
+        .widgetURL(DockURL.launch(game))
+    }
+
+    private var empty: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "gamecontroller").font(.system(size: 28))
+            Text("No games yet").font(.system(size: 13, weight: .bold))
+            Text("Put your game apps in ~/Games/Game Apps (or pick a folder from the RecompDock menu).")
+                .font(.system(size: 11)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        }
+        .padding(16)
+        .widgetURL(DockURL.open)
+    }
+}
+
+@main
+struct RecompDockWidget: Widget {
+
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: widgetKind, provider: DockProvider()) { entry in
+            DockWidgetView(entry: entry)
+        }
+        .configurationDisplayName("RecompDock")
+        .description("Launch the game apps you already have, right from the desktop.")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge])
+    }
+}

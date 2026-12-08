@@ -1,0 +1,16 @@
+[
+  {
+    "match": ["com.example.mygame", "my game"],
+    "title": "My Game",
+    "meta": "PLATFORMER • 2025",
+    "desc": "A short line about the game, shown under the title in the large widget.",
+    "icon": "art/mygame-icon.png",
+    "box": "art/mygame-box.png",
+    "hero": "art/mygame-hero.png"
+  },
+  {
+    "match": ["com.example.companion"],
+    "app": "/Applications/Companion.app",
+    "meta": "COMPANION APP"
+  }
+]
