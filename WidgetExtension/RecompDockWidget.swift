@@ -168,12 +168,12 @@ struct DockWidgetView: View {
         .containerBackground(for: .widget) { Color.clear }
     }
 
-    // Sliding window of up to `size` icons around the selection.
+    // Up to `size` icons, starting with the selected game and wrapping around, so the selection
+    // always sits in the first slot and the row scrolls under it.
     private func visibleIndices(_ size: Int) -> [Int] {
         let total = entry.games.count
-        let window = min(size, total)
-        let start = min(max(0, entry.selectedIndex - 1), max(0, total - window))
-        return Array(start..<(start + window))
+        guard total > 0 else { return [] }
+        return (0..<min(size, total)).map { (entry.selectedIndex + $0) % total }
     }
 
     private var badge: some View {
@@ -236,37 +236,34 @@ struct DockWidgetView: View {
         }
     }
 
-    // Extra large: the widget's own background is clear and has no system margins. A rounded panel,
-    // inset 10% top and bottom, is drawn here, so the character art (full widget height) rises
-    // above and below it. Layers, back to front: panel, carousel, art, arrows and text.
+    // Extra large: drawn straight on the system's widget background, with no system margins.
+    // Layers, back to front: carousel, character art (full widget height), then arrows and text.
     private func extraLarge(_ game: DockGame) -> some View {
         GeometryReader { geo in
             let w = geo.size.width, h = geo.size.height
-            let inset = (h * 0.10).rounded()
+            let top: CGFloat = 46
             let iconSize: CGFloat = 88
             let rowHeight = iconSize + 6 + 7          // selected icon grows by 6, plus the indicator
+            let headerHeight: CGFloat = 22
+            let coverTop = top + headerHeight + 8 + rowHeight + 10
+            let coverHeight = h - coverTop - 14
+            let coverWidth = (coverHeight * 0.62).rounded()
             let header = Text("RECOMPDOCK").font(.system(size: 10, weight: .heavy))
 
             ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .fill(Color.black.opacity(0.42))
-                    .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .stroke(Color.white.opacity(0.14), lineWidth: 1))
-                    .frame(width: w, height: h - 2 * inset)
-                    .offset(y: inset)
-
-                // Carousel across the full width (behind the art).
+                // Carousel: the first slot (just right of the left arrow) is always the selected game.
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) { badge; countLabel }
+                        .frame(height: headerHeight)
                     HStack(spacing: 0) {
-                        Spacer(minLength: 44)
                         iconRow(size: iconSize, window: min(entry.games.count, 5), spacing: 14)
-                        Spacer(minLength: 44)
+                        Spacer(minLength: 0)
                     }
+                    .padding(.leading, entry.games.count > 1 ? 30 : 0)
                     .frame(height: rowHeight)
                 }
                 .padding(.horizontal, 14)
-                .padding(.top, inset + 12)
+                .padding(.top, top)
 
                 // Character art: full widget height, centred ~75% across.
                 if let hero = game.heroArt() {
@@ -284,39 +281,34 @@ struct DockWidgetView: View {
                 // Arrows at the far edges, lined up with the carousel (same spacing, header hidden).
                 if entry.games.count > 1 {
                     VStack(spacing: 8) {
-                        header.padding(.vertical, 4).hidden()
+                        header.frame(height: headerHeight).hidden()
                         HStack { arrow(-1); Spacer(); arrow(1) }
                             .frame(height: rowHeight)
                     }
                     .padding(.horizontal, 10)
-                    .padding(.top, inset + 12)
+                    .padding(.top, top)
                 }
 
-                // Cover, title, text and Play, bottom left of the panel.
-                VStack {
-                    Spacer(minLength: 0)
-                    HStack(alignment: .bottom, spacing: 12) {
-                        if let box = game.boxArt() {
-                            ArtImage(image: box, mode: .fit)
-                                .frame(maxWidth: 70, maxHeight: 100)
-                                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                        }
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(game.title).font(.system(size: 15, weight: .bold)).lineLimit(1)
-                            Text(game.meta).font(.system(size: 9, weight: .bold)).tracking(0.6)
-                                .foregroundStyle(.secondary).lineLimit(1)
-                            Text(game.desc).font(.system(size: 10.5)).foregroundStyle(.primary.opacity(0.86))
-                                .lineLimit(2).padding(.bottom, 3)
-                            playButton(game)
-                        }
-                        .frame(maxWidth: 250, alignment: .leading)
+                // Cover filling the area below the carousel; title, info and Play to its right.
+                HStack(alignment: .bottom, spacing: 14) {
+                    ArtImage(image: game.boxArt() ?? game.icon(), mode: .fit)
+                        .frame(maxWidth: coverWidth, maxHeight: coverHeight, alignment: .bottom)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .frame(width: coverWidth, height: coverHeight, alignment: .bottom)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(game.title).font(.system(size: 15, weight: .bold)).lineLimit(1)
+                        Text(game.meta).font(.system(size: 9, weight: .bold)).tracking(0.6)
+                            .foregroundStyle(.secondary).lineLimit(1)
+                        Text(game.desc).font(.system(size: 10.5)).foregroundStyle(.primary.opacity(0.86))
+                            .lineLimit(2).padding(.bottom, 3)
+                        playButton(game)
                     }
+                    .frame(maxWidth: 250, alignment: .leading)
                 }
-                .padding(.leading, 16)
-                .padding(.bottom, inset + 12)
-                .frame(width: w * 0.56, height: h, alignment: .leading)
+                .padding(.leading, 14)
+                .offset(y: coverTop)
             }
-            .frame(width: w, height: h)
+            .frame(width: w, height: h, alignment: .topLeading)
         }
     }
 
