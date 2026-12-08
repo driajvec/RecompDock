@@ -114,6 +114,9 @@ struct DockProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<DockEntry>) -> Void) {
+        // Remember the size macOS gives each family (handy when tuning the layout).
+        UserDefaults.standard.set("\(Int(context.displaySize.width))x\(Int(context.displaySize.height))",
+                                  forKey: "displaySize.\(context.family)")
         // The host app reloads timelines whenever the games folder changes; hourly refresh is a safety net.
         completion(Timeline(entries: [current()], policy: .after(Date().addingTimeInterval(3600))))
     }
@@ -233,14 +236,31 @@ struct DockWidgetView: View {
     }
 
     private func extraLarge(_ game: DockGame) -> some View {
-        HStack(alignment: .bottom, spacing: 6) {
+        ZStack(alignment: .topLeading) {
+            // Character art: taller than the widget, centred ~75% across, so it runs off the
+            // top and bottom edges. (Widgets are clipped to their frame, so it can't go further.)
+            GeometryReader { geo in
+                if let hero = game.heroArt() {
+                    let h = geo.size.height * 1.2
+                    ArtImage(image: hero, mode: .fit)
+                        .frame(maxWidth: geo.size.width * 0.5, maxHeight: h)
+                        .shadow(color: .black.opacity(0.45), radius: 12, y: 4)
+                        .position(x: geo.size.width * 0.75, y: geo.size.height * 0.5)
+                } else if let icon = game.icon() {
+                    ArtImage(image: icon, mode: .fit)
+                        .frame(width: 180, height: 180)
+                        .clipShape(RoundedRectangle(cornerRadius: 40, style: .continuous))
+                        .position(x: geo.size.width * 0.75, y: geo.size.height * 0.5)
+                }
+            }
+
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) { badge; countLabel }
 
                 HStack(spacing: 10) {
-                    if entry.games.count > 1 { arrow(-1) }
-                    iconRow(size: 96, window: 4)
-                    if entry.games.count > 1 { arrow(1) }
+                    if entry.games.count > 3 { arrow(-1) }
+                    iconRow(size: 96, window: 3)
+                    if entry.games.count > 3 { arrow(1) }
                 }
 
                 Spacer(minLength: 0)
@@ -248,34 +268,21 @@ struct DockWidgetView: View {
                 HStack(alignment: .bottom, spacing: 14) {
                     if let box = game.boxArt() {
                         ArtImage(image: box, mode: .fit)
-                            .frame(maxWidth: 96, maxHeight: 142)
+                            .frame(maxWidth: 92, maxHeight: 132)
                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         Text(game.title).font(.system(size: 16, weight: .bold)).lineLimit(2)
                         Text(game.meta).font(.system(size: 9.5, weight: .bold)).tracking(0.6).foregroundStyle(.secondary)
+                            .lineLimit(1)
                         Text(game.desc).font(.system(size: 11)).foregroundStyle(.primary.opacity(0.86))
                             .lineLimit(3).padding(.bottom, 4)
                         playButton(game)
                     }
-                    .frame(maxWidth: 310, alignment: .leading)
+                    .frame(maxWidth: 260, alignment: .leading)
                 }
             }
             .padding(16)
-
-            Spacer(minLength: 0)
-
-            if let hero = game.heroArt() {
-                ArtImage(image: hero, mode: .fit)
-                    .frame(maxWidth: 230, maxHeight: 305, alignment: .bottomTrailing)
-                    .shadow(color: .black.opacity(0.45), radius: 10, y: 4)
-                    .padding(.trailing, 6)
-                    .padding(.bottom, 4)
-            } else if let icon = game.icon() {
-                ArtImage(image: icon, mode: .fit)
-                    .frame(width: 180, height: 180)
-                    .padding(24)
-            }
         }
     }
 
