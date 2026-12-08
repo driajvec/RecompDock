@@ -14,7 +14,9 @@ The widget comes in small, medium, large and extra large. In the extra large one
 
 ## Install
 
-You need macOS 15 or later, Xcode, and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`). No Apple developer account is needed; the app is signed ad hoc for your own Mac.
+### Build it yourself (works today, free)
+
+You need macOS 15 or later, Xcode, and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`). No Apple developer account is needed; the app is signed ad hoc for your own Mac, and since you built it, macOS doesn't block it.
 
 ```
 git clone https://github.com/driajvec/RecompDock.git
@@ -22,9 +24,16 @@ cd RecompDock
 ./scripts/install.sh
 ```
 
-That builds the app, copies it to `/Applications`, and starts it. Then right-click the desktop, choose **Edit Widgets**, search for RecompDock and drag it out.
+That builds the app, puts it in `/Applications`, and starts it. Then right-click the desktop, choose **Edit Widgets**, search for RecompDock and drag it out. Running `./scripts/install.sh` again updates it in place.
 
-To have it start when you log in, turn on **Open at Login** in its menu.
+### Download a release
+
+Not yet. A ready-made download needs to be signed and notarized by Apple so macOS will open it without warnings, and I haven't set that up. Until then, building it yourself (above) is the way in.
+
+### First run
+
+- Put your game apps in `~/Games/Game Apps`, or choose another folder from the RecompDock menu bar icon (**Choose Games Folder…**).
+- To have it start when you log in, turn on **Open at Login** in the same menu.
 
 ## Your own titles and artwork
 
