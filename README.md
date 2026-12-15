@@ -85,6 +85,16 @@ RecompDock fixes common setup problems on its own, so a build needs nothing from
 - **Recomp tool not on a branch:** when updating the tool, it checks out `updateBranch` (default `main`) and fast-forwards it. A tool copy with your own edits is left as it is.
 - **Out-of-date recomp tool:** if a build fails and a newer version of the tool is out, it updates the tool and builds once more.
 
+## Add your games to Steam
+
+Choose **Add Games to Steam** in the menu and every game shows up in your Steam library as a non-Steam game, with its artwork: the cover, a wide capsule, the background behind the game's page, the logo on top of it, and the icon. It uses the same art RecompDock picked for the widget; where a game has no background, one is made from its cover.
+
+- **Steam open?** Steam only reads its list of non-Steam games when it starts, and writes its own copy back when it quits, so RecompDock never changes it while Steam is running. It asks once: **Restart Steam** (it closes Steam, adds the games and opens Steam again) or **When I Quit Steam** (the games are added the moment you quit).
+- **Every Steam account** that has signed in on this Mac gets the games.
+- **No duplicates.** A game already in Steam (same app, or same name) is updated in place, keeping its play time and settings.
+- **Backups.** Before anything changes, Steam's `shortcuts.vdf` is copied to `steam-backups/<account>/` in the settings folder (the last 20 are kept), and any art Steam already had for a game is moved there instead of being deleted. To undo, quit Steam and copy a backup back to `~/Library/Application Support/Steam/userdata/<account>/config/shortcuts.vdf`.
+- **Keep Steam Up to Date** turns on after the first add: new builds and new art follow on their own, straight away when Steam is closed or when you next quit it. Turn it off in the same menu.
+
 ## Check for update
 
 The circular-arrows button next to **Play** in the widget (and **Check for Update** in the menu) compares the tool version a game was built with against the latest in the tool's repo (`toolFolder`'s git remote, or `updateRepo` on GitHub). It sorts the newer changes into fixes, speed-ups and changes that mention the game, counts the game's crash reports from the last 30 days, and tells you whether a rebuild is worth it. From there you can open the changes, or update the tool and rebuild; the old app goes to the Trash.

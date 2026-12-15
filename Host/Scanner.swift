@@ -138,6 +138,7 @@ final class GameLibrary: ObservableObject {
         gamesWithCustomArt = customArtIDs
         WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)
         ArtFetcher.shared.fetchMissing(wantArt)
+        SteamSync.shared.gamesChanged(found)
     }
 
     /// Writes the app's own icon as a 256 px PNG and returns its path.

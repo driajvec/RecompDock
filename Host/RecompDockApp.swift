@@ -31,6 +31,7 @@ struct MenuContent: View {
     @ObservedObject var library: GameLibrary
     @ObservedObject private var compiler = Compiler.shared
     @ObservedObject private var updates = UpdateChecker.shared
+    @ObservedObject private var steam = SteamSync.shared
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some View {
@@ -64,6 +65,14 @@ struct MenuContent: View {
         }
         if let checking = updates.checking {
             Text("Checking \(checking) for updates…")
+        }
+        Button("Add Games to Steam") { steam.addAll() }
+            .disabled(library.games.isEmpty)
+        if steam.keepUpdated {
+            Toggle("Keep Steam Up to Date", isOn: Binding(get: { steam.keepUpdated }, set: { steam.setKeepUpdated($0) }))
+        }
+        if let s = steam.status {
+            Text(s)
         }
         if let status = compiler.statusLine {
             Text(status)
