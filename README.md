@@ -2,7 +2,7 @@
 
 I wanted a simple way to launch the games I already had on my Mac without digging through folders. RecompDock is a desktop widget plus a small menu bar app that does just that.
 
-It doesn't include, download or build any games. It only launches apps that are already on your Mac.
+It doesn't include or download any games. It launches apps that are already on your Mac and, on this branch, can run your own recomp tool to build one from a .nup you own.
 
 ## How it works
 
@@ -45,6 +45,23 @@ By default each game shows its app icon and name. If you want nicer art or a des
 - `app`: an extra app to show even though it lives outside the games folder
 
 Then choose **Rescan** from the menu. Artwork stays on your Mac; nothing in this repo ships any.
+
+## Building games from .nup files (test branch)
+
+The menu bar app can also build a game for you. RecompDock doesn't include a recompiler; it runs the one you already use, on .nup dumps of games you own.
+
+1. Create `recomp.json` in the settings folder (see `recomp.example.json`). Choosing a .nup before it exists creates a starter file.
+   - `buildCommand`: the command that builds one game. RecompDock fills in `{nup}`, `{name}`, `{out}` (the finished `.app` must end up here), `{work}` (temporary files) and `{tool}`.
+   - `toolFolder`: your copy of the recomp tool. If it's a git checkout, each build records which version of the tool it used.
+   - `gameFilesFolder`: where your .nup files are (default `~/Games/Game Files`).
+2. Open **Compile .nup** in the menu and pick one. The build starts straight away, with nothing to answer. Picking more queues them.
+3. When it finishes you get a notification, and the new app is moved into your games folder. If an app with that name is already there, the new one gets "(build date)" added, so your current one stays. The temporary build folder is deleted after a good build and kept after a failed one. The .nup is never touched. Logs are in `~/Library/Logs/RecompDock`.
+
+## Check for update
+
+The circular-arrows button next to **Play** in the widget (and **Check for Update** in the menu) compares the tool version a game was built with against the latest in the tool's repo (`toolFolder`'s git remote, or `updateRepo` on GitHub). It sorts the newer changes into fixes, speed-ups and changes that mention the game, counts the game's crash reports from the last 30 days, and tells you whether a rebuild is worth it. From there you can open the changes, or update the tool and rebuild as a separate app.
+
+Games built before this feature have no record of their tool version, so the check goes by when the app was made.
 
 ## Notes
 

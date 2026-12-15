@@ -1,0 +1,20 @@
+name: Build check
+on:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Build (unsigned)
+        run: |
+          swift scripts/make-icon.swift /tmp/AppIcon.iconset
+          iconutil -c icns /tmp/AppIcon.iconset -o Host/AppIcon.icns
+          xcodegen generate --quiet
+          xcodebuild -project RecompDock.xcodeproj -scheme RecompDock -configuration Release \
+            -derivedDataPath build build CODE_SIGNING_ALLOWED=NO | tail -40
+          test -d build/Build/Products/Release/RecompDock.app

@@ -29,6 +29,8 @@ struct RecompDockApp: App {
 
 struct MenuContent: View {
     @ObservedObject var library: GameLibrary
+    @ObservedObject private var compiler = Compiler.shared
+    @ObservedObject private var updates = UpdateChecker.shared
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some View {
@@ -38,6 +40,34 @@ struct MenuContent: View {
             ForEach(library.games) { game in
                 Button(game.title) { library.launch(game) }
             }
+        }
+        Divider()
+        // Pick a .nup and the build runs on its own; the finished app lands in the games folder.
+        Menu("Compile .nup") {
+            if compiler.nupFiles.isEmpty {
+                Text("No .nup files in \(DockPaths.display(RecompSettings.load().gameFilesURL.path))")
+            } else {
+                ForEach(compiler.nupFiles, id: \.self) { nup in
+                    Button(nup.deletingPathExtension().lastPathComponent) { compiler.compile(nup) }
+                }
+            }
+            Divider()
+            Button("Refresh List") { compiler.refresh() }
+        }
+        .onAppear { compiler.refresh() }
+        if !library.games.isEmpty {
+            Menu("Check for Update") {
+                ForEach(library.games) { game in
+                    Button(game.title) { updates.check(game) }
+                }
+            }
+        }
+        if let checking = updates.checking {
+            Text("Checking \(checking) for updates…")
+        }
+        if let status = compiler.statusLine {
+            Text(status)
+            Button("Show Build Log") { compiler.showLog() }
         }
         if let err = library.lastError {
             Divider()

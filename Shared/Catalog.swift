@@ -93,6 +93,14 @@ enum DockURL {
         c.queryItems = [URLQueryItem(name: "id", value: game.id)]
         return c.url ?? open
     }
+    /// Asks the menu bar app whether a newer build of the recomp tool is worth rebuilding this game for.
+    static func checkUpdate(_ game: DockGame) -> URL {
+        var c = URLComponents()
+        c.scheme = scheme
+        c.host = "update"
+        c.queryItems = [URLQueryItem(name: "id", value: game.id)]
+        return c.url ?? open
+    }
     static let open = URL(string: "\(scheme)://open")!
 }
 

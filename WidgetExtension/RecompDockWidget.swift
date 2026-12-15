@@ -224,15 +224,26 @@ struct DockWidgetView: View {
         }
     }
 
+    /// Play, with a small Check for update button beside it.
     private func playButton(_ game: DockGame) -> some View {
-        Link(destination: DockURL.launch(game)) {
-            HStack(spacing: 6) {
-                Image(systemName: "play.fill").font(.system(size: 10))
-                Text("Play").font(.system(size: 12, weight: .bold))
+        HStack(spacing: 6) {
+            Link(destination: DockURL.launch(game)) {
+                HStack(spacing: 6) {
+                    Image(systemName: "play.fill").font(.system(size: 10))
+                    Text("Play").font(.system(size: 12, weight: .bold))
+                }
+                .padding(.horizontal, 15)
+                .padding(.vertical, 6)
+                .modifier(Pill())
             }
-            .padding(.horizontal, 15)
-            .padding(.vertical, 6)
-            .modifier(Pill())
+            Link(destination: DockURL.checkUpdate(game)) {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .font(.system(size: 11, weight: .bold))
+                    .frame(width: 27, height: 27)
+                    .modifier(Pill())
+            }
+            .help("Check for update")
+            .accessibilityLabel("Check for update")
         }
     }
 

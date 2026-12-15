@@ -7,7 +7,7 @@ final class GameLibrary: ObservableObject {
     static let shared = GameLibrary()
 
     @Published private(set) var games: [DockGame] = []
-    @Published private(set) var lastError: String?
+    @Published var lastError: String?
 
     private var watcher: DispatchSourceFileSystemObject?
     private var pendingRescan: DispatchWorkItem?
@@ -31,6 +31,7 @@ final class GameLibrary: ObservableObject {
     func start() {
         watchFolder()
         rescan()
+        Compiler.shared.refresh()
     }
 
     // MARK: Scanning
@@ -220,6 +221,13 @@ final class GameLibrary: ObservableObject {
             let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?
                 .queryItems?.first { $0.name == "id" }?.value
             if let id { launch(id: id) }
+        case "update":
+            let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                .queryItems?.first { $0.name == "id" }?.value
+            if let id {
+                if games.first(where: { $0.id == id }) == nil { rescan() }
+                if let game = games.first(where: { $0.id == id }) { UpdateChecker.shared.check(game) }
+            }
         default:
             rescan()
         }

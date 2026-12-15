@@ -1,0 +1,8 @@
+{
+  "gameFilesFolder": "~/Games/Game Files",
+  "toolFolder": "~/Games/Tools/my-recomp-tool",
+  "buildCommand": "./build.sh {nup} --output {out} --temp {work}",
+  "updateRepo": "owner/my-recomp-tool",
+  "updateBranch": "main",
+  "buildFolder": "~/Games/Build"
+}
