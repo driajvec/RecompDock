@@ -8,6 +8,8 @@ final class GameLibrary: ObservableObject {
 
     @Published private(set) var games: [DockGame] = []
     @Published var lastError: String?
+    /// Games that have their own art in titles.json, for the hidden "Keep My Custom Art" toggles.
+    @Published private(set) var gamesWithCustomArt = Set<String>()
 
     private var watcher: DispatchSourceFileSystemObject?
     private var pendingRescan: DispatchWorkItem?
@@ -74,6 +76,7 @@ final class GameLibrary: ObservableObject {
         var found: [DockGame] = []
         var seen = Set<String>()
         var wantArt: [(id: String, name: String)] = []
+        var customArtIDs = Set<String>()
         for url in appURLs {
             let bundle = Bundle(url: url)
             let info = bundle?.infoDictionary ?? [:]
@@ -94,22 +97,32 @@ final class GameLibrary: ObservableObject {
                 return fm.fileExists(atPath: r) ? r : nil
             }
 
-            let iconPath = existing(override?.icon) ?? exportIcon(for: url, id: bundleID)
-            let version = info["CFBundleShortVersionString"] as? String
-            // Art from titles.json wins; otherwise use what was fetched online, and fetch it if missing.
+            // Art found online is used by default. Custom art from titles.json is the fallback, or
+            // the only art for a game set to keep it (hidden Option-menu toggle, or "keepArt" in titles.json).
             let lookupName = override?.title ?? displayName
             let art = ArtFetcher.shared.entry(for: bundleID, name: lookupName)
-            let ownBox = existing(override?.box), ownHero = existing(override?.hero)
-            if ownBox == nil || ownHero == nil { wantArt.append((bundleID, lookupName)) }
+            let keepCustom = override?.keepArt == true || ArtFetcher.shared.keepsCustomArt(bundleID)
+            wantArt.append((bundleID, lookupName))
+            let fetched = (box: ArtFetcher.shared.path(art?.box), hero: ArtFetcher.shared.path(art?.hero),
+                           background: ArtFetcher.shared.path(art?.background))
+            let own = (icon: existing(override?.icon), box: existing(override?.box), hero: existing(override?.hero),
+                       background: existing(override?.background))
+            let hasOwnArt = own.box != nil || own.hero != nil || own.background != nil
+            let useOwn = keepCustom && hasOwnArt
+
+            let iconPath = own.icon ?? exportIcon(for: url, id: bundleID)
+            let version = info["CFBundleShortVersionString"] as? String
             found.append(DockGame(
                 id: bundleID,
                 title: override?.title ?? displayName,
                 appPath: url.path,
                 iconPath: iconPath,
-                boxPath: ownBox ?? ArtFetcher.shared.path(art?.box),
-                heroPath: ownHero ?? ArtFetcher.shared.path(art?.hero),
+                boxPath: useOwn ? (own.box ?? fetched.box) : (fetched.box ?? own.box),
+                heroPath: useOwn ? (own.hero ?? fetched.hero) : (fetched.hero ?? own.hero),
+                backgroundPath: useOwn ? (own.background ?? fetched.background) : (fetched.background ?? own.background),
                 meta: override?.meta ?? art?.meta ?? (version.map { "VERSION \($0)" } ?? ""),
                 desc: override?.desc ?? art?.desc ?? ""))
+            if hasOwnArt { customArtIDs.insert(bundleID) }
         }
         found.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
 
@@ -122,6 +135,7 @@ final class GameLibrary: ObservableObject {
         if found != games {
             games = found
         }
+        gamesWithCustomArt = customArtIDs
         WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)
         ArtFetcher.shared.fetchMissing(wantArt)
     }

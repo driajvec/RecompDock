@@ -37,14 +37,22 @@ Not yet. A ready-made download needs to be signed and notarized by Apple so macO
 
 ## Artwork, found for you
 
-Each game gets its box art, a logo cut-out, a short description and a genre line on its own, with no account or API key. After every scan, the menu bar app looks up any game that has no art yet, by its app name:
+Each game gets box art, a logo cut-out, a background scene, a short description and a genre line on its own. After every scan, the menu bar app looks up each game by its app name, in this order, and takes each piece from the first place that has it:
 
-- **Steam store** first: the 600×900 library cover, the transparent logo (shown as the large widget's cut-out), the store's short description, genres and year. Only an exact name match is used, so a soundtrack or DLC is never picked.
-- **Wikipedia** next, for games that aren't on Steam (Nintendo's own games, for example): the cover from the game's article and its first two sentences. Wikipedia has no logo cut-outs, so those games show their icon on the right instead.
+- **SteamGridDB**, the community art library, if a key is present: put a free key from steamgriddb.com (Preferences, then API) in `steamgriddb.key` in the settings folder. Without one this step is skipped and nothing else changes.
+- **Steam store**, no key: the 600×900 library cover, the transparent logo (shown as the large widget's cut-out), the wide library background, the short description, genres and year. Only an exact name match is used, so a soundtrack or DLC is never picked.
+- **Wikipedia**, no key, for games that aren't on Steam (Nintendo's own games, for example): the cover from the game's article and its first two sentences.
 
-Images are saved in the `art` folder inside the settings folder and stay on your Mac. A game that finds nothing is tried again after three days, or straight away with **Look Up Missing Artwork** in the menu. Anything you set in `titles.json` (below) always wins.
+Images are saved in the `found-art` folder inside the settings folder (apart from your own art) and stay on your Mac. A game that finds nothing is tried again after three days, or straight away with **Look Up Missing Artwork** in the menu.
 
-The art belongs to the game publishers and is used here only for display on your own Mac; Steam's store data comes under Valve's Steam terms, and Wikipedia text is CC BY-SA. RecompDock doesn't ship or share any of it.
+Found art is used even for games that have their own art in `titles.json`; your text (title, meta, description) still wins. Your own art files are never changed. To go back to your own art for a game and keep it:
+
+- hold **Option** while clicking the menu bar icon and tick the game under **Keep My Custom Art**, or
+- add `"keepArt": true` to the game's entry in `titles.json`.
+
+If the Option menu doesn't appear, `defaults write io.github.driajvec.recompdock showArtworkMenu -bool YES` shows it all the time.
+
+The art belongs to the game publishers and artists and is used here only for display on your own Mac; Steam's store data comes under Valve's Steam terms, SteamGridDB under its own terms, and Wikipedia text is CC BY-SA. RecompDock doesn't ship or share any of it.
 
 ## Your own titles and artwork
 
@@ -52,7 +60,8 @@ If you'd rather pick the art yourself, or a game isn't found, create `~/Library/
 
 - `match`: bits of the bundle id, file name or app name to match (case doesn't matter)
 - `title`, `meta`, `desc`: text shown in the widget
-- `icon`, `box`, `hero`: image paths, relative to that folder (for example `art/mygame-hero.png`), or absolute
+- `icon`, `box`, `hero`, `background`: image paths, relative to that folder (for example `art/mygame-hero.png`), or absolute
+- `keepArt`: `true` to always show this art instead of art found online
 - `app`: an extra app to show even though it lives outside the games folder
 
 Then choose **Rescan** from the menu. Artwork stays on your Mac; nothing in this repo ships any.

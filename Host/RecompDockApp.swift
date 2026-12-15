@@ -77,6 +77,18 @@ struct MenuContent: View {
         Button("Rescan") { library.rescan() }
             .keyboardShortcut("r")
         Button("Look Up Missing Artwork") { ArtFetcher.shared.retryMissing() }
+        // Hidden: hold Option while opening the menu (or set the showArtworkMenu default) to switch a
+        // game back to its own titles.json art and keep it there.
+        if (NSEvent.modifierFlags.contains(.option) || UserDefaults.standard.bool(forKey: "showArtworkMenu")),
+           !library.gamesWithCustomArt.isEmpty {
+            Menu("Keep My Custom Art") {
+                ForEach(library.games.filter { library.gamesWithCustomArt.contains($0.id) }) { game in
+                    Toggle(game.title, isOn: Binding(
+                        get: { ArtFetcher.shared.keepsCustomArt(game.id) },
+                        set: { ArtFetcher.shared.setKeepCustomArt(game.id, $0) }))
+                }
+            }
+        }
         Button("Show Games Folder") { NSWorkspace.shared.open(library.gamesFolder) }
         Button("Choose Games Folder…") { chooseFolder() }
         Button("Show Settings Folder") {

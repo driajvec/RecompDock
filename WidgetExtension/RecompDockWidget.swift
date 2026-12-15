@@ -57,6 +57,7 @@ extension DockGame {
     func icon() -> NSImage? { image(at: iconPath, maxPixels: 256) }
     func boxArt() -> NSImage? { image(at: boxPath, maxPixels: 300) }
     func heroArt() -> NSImage? { image(at: heroPath, maxPixels: 620) }
+    func backgroundArt() -> NSImage? { image(at: backgroundPath, maxPixels: 900) }
 }
 
 // MARK: - Intents
@@ -167,7 +168,20 @@ struct DockWidgetView: View {
                 empty.padding(systemMargins)
             }
         }
-        .containerBackground(for: .widget) { Color.clear }
+        .containerBackground(for: .widget) { backdrop }
+    }
+
+    // The selected game's background scene, darkened so text and art stay readable.
+    @ViewBuilder private var backdrop: some View {
+        if family != .systemSmall, let bg = entry.selected?.backgroundArt() {
+            ZStack {
+                ArtImage(image: bg, mode: .fill)
+                LinearGradient(colors: [.black.opacity(0.35), .black.opacity(0.7)],
+                               startPoint: .top, endPoint: .bottom)
+            }
+        } else {
+            Color.clear
+        }
     }
 
     // Up to `size` icons, starting with the selected game and wrapping around, so the selection

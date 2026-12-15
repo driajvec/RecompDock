@@ -6,29 +6,55 @@ struct ArtEntry: Codable {
     var name: String            // the name that was looked up; a renamed game is looked up again
     var box: String?            // file name in the art folder
     var hero: String?
+    var background: String?     // wide scene drawn behind the widget
     var meta: String?
     var desc: String?
-    var source: String?         // "steam", "wikipedia" or "steam+wikipedia"
+    var source: String?         // which services the art came from, e.g. "steamgriddb+steam"
     var checked: Date
+    var version: Int? = nil     // lookup version; older results are looked up again
 }
 
-/// Gets box art, a logo cut-out, a short description and a genre line for each game, with no
-/// account or API key: Steam's public store endpoints first, then Wikipedia. Runs in the
-/// background after each rescan and only for games that have neither art from titles.json nor a
-/// cached result. Images stay in the support folder on this Mac.
+/// Gets box art, a logo cut-out, a background scene, a short description and a genre line for
+/// each game: SteamGridDB first when a key is present (`steamgriddb.key` in the support folder),
+/// then Steam's public store endpoints and Wikipedia, which need no key. Runs in the background
+/// after each rescan for games without a cached result. Images stay in the support folder.
+/// Found art is used by default; a game can be set to keep its own titles.json art instead.
 @MainActor
 final class ArtFetcher {
     static let shared = ArtFetcher()
 
-    static var artDir: URL { DockPaths.supportDir.appendingPathComponent("art", isDirectory: true) }
+    static var artDir: URL { DockPaths.supportDir.appendingPathComponent("found-art", isDirectory: true) }
     private static var indexURL: URL { artDir.appendingPathComponent("index.json") }
     private static let retryMissingAfter: TimeInterval = 3 * 24 * 3600
     private static let retryErrorAfter: TimeInterval = 10 * 60
 
+    private static var keepURL: URL { artDir.appendingPathComponent("keep-custom.json") }
+
     private var index: [String: ArtEntry] = [:]
+    private var keepCustom: Set<String>?
     private var loaded = false
     private var inFlight = Set<String>()
     private var lastError: [String: Date] = [:]
+
+    // MARK: Keeping custom art (hidden: Option-click the menu bar icon)
+
+    func keepsCustomArt(_ id: String) -> Bool { keepSet().contains(id) }
+
+    func setKeepCustomArt(_ id: String, _ keep: Bool) {
+        var s = keepSet()
+        if keep { s.insert(id) } else { s.remove(id) }
+        keepCustom = s
+        try? FileManager.default.createDirectory(at: Self.artDir, withIntermediateDirectories: true)
+        if let data = try? JSONEncoder().encode(s.sorted()) { try? data.write(to: Self.keepURL, options: .atomic) }
+        GameLibrary.shared.rescan()
+    }
+
+    private func keepSet() -> Set<String> {
+        if let k = keepCustom { return k }
+        let k = (try? Data(contentsOf: Self.keepURL)).flatMap { try? JSONDecoder().decode([String].self, from: $0) } ?? []
+        keepCustom = Set(k)
+        return Set(k)
+    }
 
     // MARK: Cache
 
@@ -48,7 +74,7 @@ final class ArtFetcher {
     /// Forgets games that found nothing, so the next rescan looks again.
     func retryMissing() {
         loadIndex()
-        index = index.filter { $0.value.box != nil || $0.value.hero != nil }
+        index = index.filter { $0.value.box != nil || $0.value.hero != nil || $0.value.background != nil }
         lastError.removeAll()
         saveIndex()
         GameLibrary.shared.rescan()
@@ -81,8 +107,9 @@ final class ArtFetcher {
             if inFlight.contains(w.id) { return false }
             if let t = lastError[w.id], now.timeIntervalSince(t) < Self.retryErrorAfter { return false }
             guard let e = index[w.id], e.name == w.name else { return true }
-            let found = e.box != nil || e.hero != nil
-            if found { return path(e.box) == nil && path(e.hero) == nil }   // files were deleted
+            if e.version ?? 1 < ArtLookup.version { return true }               // looked up by an older build
+            let found = e.box != nil || e.hero != nil || e.background != nil
+            if found { return path(e.box) == nil && path(e.hero) == nil && path(e.background) == nil }   // files deleted
             return now.timeIntervalSince(e.checked) > Self.retryMissingAfter
         }
         guard !todo.isEmpty else { return }
@@ -99,7 +126,7 @@ final class ArtFetcher {
                     case .found(let e), .missing(let e):
                         fetcher.index[w.id] = e
                         fetcher.saveIndex()
-                        return e.box != nil || e.hero != nil || e.desc != nil
+                        return e.box != nil || e.hero != nil || e.background != nil || e.desc != nil
                     case .networkError:
                         fetcher.lastError[w.id] = Date()
                         return false
@@ -117,6 +144,9 @@ enum ArtLookup {
     enum Result { case found(ArtEntry), missing(ArtEntry), networkError }
 
     // Wikimedia asks every client to say who it is; this names the app, nothing about the user.
+    /// Bump when the lookup gains something, so cached results are looked up again once.
+    static let version = 2
+
     static let userAgent = "RecompDock/1.0 (https://github.com/driajvec/RecompDock)"
 
     static let session: URLSession = {
@@ -130,24 +160,50 @@ enum ArtLookup {
         let query = cleanName(name)
         let safe = id.replacingOccurrences(of: "[^A-Za-z0-9._-]", with: "_", options: .regularExpression)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        var entry = ArtEntry(name: name, checked: Date())
+        var entry = ArtEntry(name: name, checked: Date(), version: version)
         var sources: [String] = []
         var reachedAnything = false
+
+        // 0. SteamGridDB, the community art library, when a key is present: cover, logo, background.
+        if let key = steamGridDBKey() {
+            switch await steamGridDB(query, key: key) {
+            case .some(let hit):
+                reachedAnything = true
+                if let g = hit {
+                    if let f = await download(g.grids, to: dir, named: "\(safe)-box") { entry.box = f }
+                    if let f = await download(g.logos, to: dir, named: "\(safe)-hero") { entry.hero = f }
+                    if let f = await download(g.heroes, to: dir, named: "\(safe)-background") { entry.background = f }
+                    if entry.box != nil || entry.hero != nil || entry.background != nil { sources.append("steamgriddb") }
+                }
+            case .none: break
+            }
+        }
 
         // 1. Steam: box (600×900 library capsule), logo cut-out, description, genres and year.
         if let steam = await steamApp(query) {
             reachedAnything = true
             if let a = steam.appID {
+                let had = (entry.box, entry.hero, entry.background)
                 let assets = await steamAssets(a)
-                let boxURLs = assets.box + legacySteam(a, ["library_600x900_2x.jpg", "library_600x900.jpg"])
-                let logoURLs = assets.logo + legacySteam(a, ["logo_2x.png", "logo.png"])
-                if let f = await download(boxURLs, to: dir, named: "\(safe)-box") { entry.box = f }
-                if let f = await download(logoURLs, to: dir, named: "\(safe)-hero") { entry.hero = f }
+                if entry.box == nil {
+                    let urls = assets.box + legacySteam(a, ["library_600x900_2x.jpg", "library_600x900.jpg"])
+                    entry.box = await download(urls, to: dir, named: "\(safe)-box")
+                }
+                if entry.hero == nil {
+                    let urls = assets.logo + legacySteam(a, ["logo_2x.png", "logo.png"])
+                    entry.hero = await download(urls, to: dir, named: "\(safe)-hero")
+                }
+                if entry.background == nil {
+                    let urls = assets.background + legacySteam(a, ["library_hero.jpg"])
+                    entry.background = await download(urls, to: dir, named: "\(safe)-background")
+                }
                 if let d = await steamDetails(a) {
                     entry.desc = d.desc
                     entry.meta = d.meta
                 }
-                if entry.box != nil || entry.hero != nil || entry.desc != nil { sources.append("steam") }
+                let added = (had.0 == nil && entry.box != nil) || (had.1 == nil && entry.hero != nil)
+                    || (had.2 == nil && entry.background != nil) || entry.desc != nil
+                if added { sources.append("steam") }
             }
         } else if await reachable("https://store.steampowered.com/") {
             reachedAnything = true
@@ -172,7 +228,7 @@ enum ArtLookup {
 
         guard reachedAnything else { return .networkError }
         entry.source = sources.isEmpty ? nil : sources.joined(separator: "+")
-        return (entry.box != nil || entry.hero != nil) ? .found(entry) : .missing(entry)
+        return (entry.box != nil || entry.hero != nil || entry.background != nil) ? .found(entry) : .missing(entry)
     }
 
     // MARK: Names
@@ -209,7 +265,7 @@ enum ArtLookup {
     }
 
     /// Current asset paths (newer games keep them under a hashed folder).
-    static func steamAssets(_ appID: Int) async -> (box: [URL], logo: [URL]) {
+    static func steamAssets(_ appID: Int) async -> (box: [URL], logo: [URL], background: [URL]) {
         let input = #"{"ids":[{"appid":\#(appID)}],"context":{"language":"english","country_code":"US"},"data_request":{"include_assets":true}}"#
         var c = URLComponents(string: "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/")!
         c.queryItems = [.init(name: "input_json", value: input)]
@@ -217,14 +273,15 @@ enum ArtLookup {
               let resp = json["response"] as? [String: Any],
               let item = (resp["store_items"] as? [[String: Any]])?.first,
               let assets = item["assets"] as? [String: Any],
-              let format = assets["asset_url_format"] as? String else { return ([], []) }
+              let format = assets["asset_url_format"] as? String else { return ([], [], []) }
         func urls(_ keys: [String]) -> [URL] {
             keys.compactMap { assets[$0] as? String }.compactMap {
                 URL(string: "https://shared.akamai.steamstatic.com/store_item_assets/"
                     + format.replacingOccurrences(of: "${FILENAME}", with: $0))
             }
         }
-        return (urls(["library_capsule_2x", "library_capsule"]), urls(["library_logo_2x", "library_logo"]))
+        return (urls(["library_capsule_2x", "library_capsule"]), urls(["library_logo_2x", "library_logo"]),
+                urls(["library_hero_2x", "library_hero"]))
     }
 
     /// The older, unhashed paths, which still work for most games.
@@ -245,6 +302,46 @@ enum ArtLookup {
             parts.append(String(date[year]))
         }
         return (desc, parts.isEmpty ? nil : parts.joined(separator: " • "))
+    }
+
+    // MARK: SteamGridDB (free key; looked for, never asked for)
+
+    /// `steamgriddb.key` in the support folder, or the STEAMGRIDDB_API_KEY environment variable.
+    static func steamGridDBKey() -> String? {
+        let file = DockPaths.supportDir.appendingPathComponent("steamgriddb.key")
+        let k = (try? String(contentsOf: file, encoding: .utf8))
+            ?? ProcessInfo.processInfo.environment["STEAMGRIDDB_API_KEY"]
+        let t = k?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return t.isEmpty ? nil : t
+    }
+
+    struct GridHit { var grids: [URL]; var logos: [URL]; var heroes: [URL] }
+
+    /// .none: not reached. .some(nil): reached, no match.
+    static func steamGridDB(_ name: String, key: String) async -> GridHit?? {
+        func get(_ path: String) async -> [[String: Any]]? {
+            guard let url = URL(string: "https://www.steamgriddb.com/api/v2/" + path) else { return nil }
+            var r = URLRequest(url: url)
+            r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+            guard let (data, resp) = try? await session.data(for: r),
+                  (resp as? HTTPURLResponse)?.statusCode == 200,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  json["success"] as? Bool == true else { return nil }
+            return json["data"] as? [[String: Any]]
+        }
+        guard let term = name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(["/", "?", "#"])),
+              let results = await get("search/autocomplete/\(term)") else { return .none }
+        let want = norm(name)
+        let match = results.first { norm($0["name"] as? String ?? "") == want }
+            ?? results.first { norm($0["name"] as? String ?? "").hasPrefix(want) }
+        guard let id = match?["id"] as? Int else { return .some(nil) }
+        func urls(_ items: [[String: Any]]?) -> [URL] {
+            (items ?? []).prefix(3).compactMap { ($0["url"] as? String).flatMap(URL.init(string:)) }
+        }
+        let grids = urls(await get("grids/game/\(id)?dimensions=600x900&types=static&nsfw=false&humor=false"))
+        let logos = urls(await get("logos/game/\(id)?types=static&nsfw=false&humor=false"))
+        let heroes = urls(await get("heroes/game/\(id)?types=static&nsfw=false&humor=false"))
+        return .some(GridHit(grids: grids, logos: logos, heroes: heroes))
     }
 
     // MARK: Wikipedia (no key; text is CC BY-SA)

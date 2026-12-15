@@ -8,6 +8,7 @@ struct DockGame: Codable, Hashable, Identifiable {
     var iconPath: String?   // square icon (custom art, or the app's own icon exported by the host)
     var boxPath: String?    // optional cover art shown next to the description
     var heroPath: String?   // optional cut-out shown on the right of the large widget
+    var backgroundPath: String?   // optional wide scene drawn behind the widget
     var meta: String
     var desc: String
 }
@@ -28,6 +29,8 @@ struct TitleOverride: Codable {
     var icon: String?
     var box: String?
     var hero: String?
+    var background: String?
+    var keepArt: Bool?      // true: always use this entry's art, never art found online
     var app: String?        // an extra app to include even though it lives outside the games folder
 }
 
