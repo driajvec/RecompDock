@@ -28,7 +28,17 @@ That builds the app, puts it in `/Applications`, and starts it. Then right-click
 
 ### Download a release
 
-Not yet. A ready-made download needs to be signed and notarized by Apple so macOS will open it without warnings, and I haven't set that up. Until then, building it yourself (above) is the way in.
+Each [release](https://github.com/driajvec/RecompDock/releases) has a ready-made `RecompDock-<version>.zip`. It needs macOS 15 or later and nothing else.
+
+The download is signed ad hoc, not notarized by Apple (that needs a paid developer account), so macOS blocks it the first time:
+
+1. Unzip it and drag `RecompDock.app` into `/Applications`.
+2. Open it. When macOS says it can't verify the app, click **Done**.
+3. Open **System Settings > Privacy & Security**, scroll down and click **Open Anyway** next to RecompDock, then confirm.
+
+Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/RecompDock.app`, then open it.
+
+Then add the widget as above. To update, replace the app with the newer download.
 
 ### First run
 
