@@ -96,6 +96,7 @@ struct DockEntry: TimelineEntry {
     let date: Date
     let games: [DockGame]
     let selectedIndex: Int
+    var checkingID: String? = nil
     var selected: DockGame? { games.indices.contains(selectedIndex) ? games[selectedIndex] : nil }
 }
 
@@ -106,7 +107,8 @@ struct DockProvider: TimelineProvider {
 
     private func current() -> DockEntry {
         let games = loadGames()
-        return DockEntry(date: Date(), games: games, selectedIndex: selectedIndex(in: games))
+        return DockEntry(date: Date(), games: games, selectedIndex: selectedIndex(in: games),
+                         checkingID: DockStatus.checkingID())
     }
 
     func getSnapshot(in context: Context, completion: @escaping (DockEntry) -> Void) {
@@ -236,14 +238,26 @@ struct DockWidgetView: View {
                 .padding(.vertical, 6)
                 .modifier(Pill())
             }
-            Link(destination: DockURL.checkUpdate(game)) {
-                Image(systemName: "arrow.triangle.2.circlepath")
-                    .font(.system(size: 11, weight: .bold))
-                    .frame(width: 27, height: 27)
-                    .modifier(Pill())
+            if entry.checkingID == game.id {
+                // While the menu bar app checks, show that it's busy and take the button away.
+                HStack(spacing: 5) {
+                    ProgressView().controlSize(.mini)
+                    Text("Checking…").font(.system(size: 11, weight: .semibold))
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 27)
+                .modifier(Pill())
+                .accessibilityLabel("Checking for update")
+            } else {
+                Link(destination: DockURL.checkUpdate(game)) {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .font(.system(size: 11, weight: .bold))
+                        .frame(width: 27, height: 27)
+                        .modifier(Pill())
+                }
+                .help("Check for update")
+                .accessibilityLabel("Check for update")
             }
-            .help("Check for update")
-            .accessibilityLabel("Check for update")
         }
     }
 

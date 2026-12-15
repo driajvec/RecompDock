@@ -84,6 +84,26 @@ enum DockCatalogStore {
     }
 }
 
+/// Short-lived state the host shares with the widget, such as which game is being checked for updates.
+enum DockStatus {
+    static var url: URL { DockPaths.supportDir.appendingPathComponent("status.json") }
+
+    static func checkingID() -> String? {
+        guard let data = try? Data(contentsOf: url),
+              let d = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let id = d["checking"] as? String,
+              let since = d["since"] as? Double,
+              Date().timeIntervalSince1970 - since < 300 else { return nil }   // stale after 5 min
+        return id
+    }
+
+    static func setChecking(_ id: String?) {
+        try? FileManager.default.createDirectory(at: DockPaths.supportDir, withIntermediateDirectories: true)
+        let d: [String: Any] = id.map { ["checking": $0, "since": Date().timeIntervalSince1970] } ?? [:]
+        if let data = try? JSONSerialization.data(withJSONObject: d) { try? data.write(to: url, options: .atomic) }
+    }
+}
+
 enum DockURL {
     static let scheme = "recompdock"
     static func launch(_ game: DockGame) -> URL {

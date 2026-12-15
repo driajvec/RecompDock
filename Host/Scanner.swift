@@ -29,6 +29,7 @@ final class GameLibrary: ObservableObject {
     }
 
     func start() {
+        DockStatus.setChecking(nil)   // clear a check left over from a previous run
         watchFolder()
         rescan()
         Compiler.shared.refresh()

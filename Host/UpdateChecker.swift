@@ -1,4 +1,5 @@
 import AppKit
+import WidgetKit
 
 /// Answers "is a newer build of the recomp tool worth rebuilding this game for?"
 /// It compares the tool version a game was built with against the latest in the tool's repo,
@@ -27,6 +28,8 @@ final class UpdateChecker: ObservableObject {
     func check(_ game: DockGame) {
         guard checking == nil else { return }
         checking = game.title
+        DockStatus.setChecking(game.id)
+        WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)
         let settings = RecompSettings.load()
         let record = BuildRecords.latest(for: game.appPath)
         let appDate = (try? URL(fileURLWithPath: game.appPath)
@@ -37,6 +40,8 @@ final class UpdateChecker: ObservableObject {
             let f = Self.findings(settings: settings, record: record, appDate: appDate)
             DispatchQueue.main.async { MainActor.assumeIsolated {
                 UpdateChecker.shared.checking = nil
+                DockStatus.setChecking(nil)
+                WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)
                 UpdateChecker.shared.present(game: game, record: record, settings: settings,
                                              findings: f, crashes: crashes)
             } }
