@@ -51,7 +51,7 @@ Then choose **Rescan** from the menu. Artwork stays on your Mac; nothing in this
 The menu bar app can also build a game for you. RecompDock doesn't include a recompiler; it runs the one you already use, on .nup dumps of games you own.
 
 1. Create `recomp.json` in the settings folder (see `recomp.example.json`). Choosing a .nup before it exists creates a starter file.
-   - `buildCommand`: the command that builds one game. RecompDock fills in `{nup}`, `{name}`, `{out}` (the finished `.app` must end up here), `{work}` (temporary files) and `{tool}`.
+   - `buildCommand`: the command that builds one game. RecompDock fills in `{nup}`, `{name}`, `{out}` (where the finished `.app` should end up; RecompDock also looks in `{work}`), `{work}` (temporary files) and `{tool}`.
    - `toolFolder`: your copy of the recomp tool. If it's a git checkout, each build records which version of the tool it used.
    - `gameFilesFolder`: where your .nup files are (default `~/Games/Game Files`).
 2. Open **Compile .nup** in the menu and pick one. The build starts straight away, with nothing to answer. Picking more queues them.

@@ -224,7 +224,7 @@ final class Compiler: ObservableObject {
 
             // Find the finished app and move it into the games folder, never over an existing one.
             var installed: URL?
-            if result.status == 0, let app = Compiler.findApp(in: out) {
+            if result.status == 0, let app = Compiler.findApp(in: out) ?? Compiler.findApp(in: scratch) {
                 var dest = gamesFolder.appendingPathComponent(app.lastPathComponent)
                 if FileManager.default.fileExists(atPath: dest.path) {
                     let base = app.deletingPathExtension().lastPathComponent
@@ -238,7 +238,7 @@ final class Compiler: ObservableObject {
                     note("Could not move the app into the games folder: \(error.localizedDescription)")
                 }
             } else if result.status == 0 {
-                note("The build command finished but left no .app in {out}.")
+                note("The build command finished but left no .app in {out} or {work}.")
             }
 
             // Only the scratch folder RecompDock made is removed, and only after a good build.
