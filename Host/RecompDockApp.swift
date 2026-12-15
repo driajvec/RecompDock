@@ -76,6 +76,7 @@ struct MenuContent: View {
         Divider()
         Button("Rescan") { library.rescan() }
             .keyboardShortcut("r")
+        Button("Look Up Missing Artwork") { ArtFetcher.shared.retryMissing() }
         Button("Show Games Folder") { NSWorkspace.shared.open(library.gamesFolder) }
         Button("Choose Games Folder…") { chooseFolder() }
         Button("Show Settings Folder") {

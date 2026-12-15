@@ -35,9 +35,20 @@ Not yet. A ready-made download needs to be signed and notarized by Apple so macO
 - Put your game apps in `~/Games/Game Apps`, or choose another folder from the RecompDock menu bar icon (**Choose Games Folder…**).
 - To have it start when you log in, turn on **Open at Login** in the same menu.
 
+## Artwork, found for you
+
+Each game gets its box art, a logo cut-out, a short description and a genre line on its own, with no account or API key. After every scan, the menu bar app looks up any game that has no art yet, by its app name:
+
+- **Steam store** first: the 600×900 library cover, the transparent logo (shown as the large widget's cut-out), the store's short description, genres and year. Only an exact name match is used, so a soundtrack or DLC is never picked.
+- **Wikipedia** next, for games that aren't on Steam (Nintendo's own games, for example): the cover from the game's article and its first two sentences. Wikipedia has no logo cut-outs, so those games show their icon on the right instead.
+
+Images are saved in the `art` folder inside the settings folder and stay on your Mac. A game that finds nothing is tried again after three days, or straight away with **Look Up Missing Artwork** in the menu. Anything you set in `titles.json` (below) always wins.
+
+The art belongs to the game publishers and is used here only for display on your own Mac; Steam's store data comes under Valve's Steam terms, and Wikipedia text is CC BY-SA. RecompDock doesn't ship or share any of it.
+
 ## Your own titles and artwork
 
-By default each game shows its app icon and name. If you want nicer art or a description, create `~/Library/Application Support/RecompDock/titles.json` (the menu has **Show Settings Folder**). See `titles.example.json`:
+If you'd rather pick the art yourself, or a game isn't found, create `~/Library/Application Support/RecompDock/titles.json` (the menu has **Show Settings Folder**). See `titles.example.json`:
 
 - `match`: bits of the bundle id, file name or app name to match (case doesn't matter)
 - `title`, `meta`, `desc`: text shown in the widget

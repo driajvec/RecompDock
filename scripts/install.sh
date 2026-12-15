@@ -84,6 +84,7 @@ for i in {1..20}; do
 done
 
 echo "Installed build $build_number."
+echo "Box art and descriptions for your games are being fetched in the background; the widget updates when they arrive."
 if (( reloaded )); then
   echo "The widget reloaded with the new build."
 else

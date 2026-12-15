@@ -73,6 +73,7 @@ final class GameLibrary: ObservableObject {
 
         var found: [DockGame] = []
         var seen = Set<String>()
+        var wantArt: [(id: String, name: String)] = []
         for url in appURLs {
             let bundle = Bundle(url: url)
             let info = bundle?.infoDictionary ?? [:]
@@ -95,15 +96,20 @@ final class GameLibrary: ObservableObject {
 
             let iconPath = existing(override?.icon) ?? exportIcon(for: url, id: bundleID)
             let version = info["CFBundleShortVersionString"] as? String
+            // Art from titles.json wins; otherwise use what was fetched online, and fetch it if missing.
+            let lookupName = override?.title ?? displayName
+            let art = ArtFetcher.shared.entry(for: bundleID, name: lookupName)
+            let ownBox = existing(override?.box), ownHero = existing(override?.hero)
+            if ownBox == nil || ownHero == nil { wantArt.append((bundleID, lookupName)) }
             found.append(DockGame(
                 id: bundleID,
                 title: override?.title ?? displayName,
                 appPath: url.path,
                 iconPath: iconPath,
-                boxPath: existing(override?.box),
-                heroPath: existing(override?.hero),
-                meta: override?.meta ?? (version.map { "VERSION \($0)" } ?? ""),
-                desc: override?.desc ?? ""))
+                boxPath: ownBox ?? ArtFetcher.shared.path(art?.box),
+                heroPath: ownHero ?? ArtFetcher.shared.path(art?.hero),
+                meta: override?.meta ?? art?.meta ?? (version.map { "VERSION \($0)" } ?? ""),
+                desc: override?.desc ?? art?.desc ?? ""))
         }
         found.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
 
@@ -117,6 +123,7 @@ final class GameLibrary: ObservableObject {
             games = found
         }
         WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)
+        ArtFetcher.shared.fetchMissing(wantArt)
     }
 
     /// Writes the app's own icon as a 256 px PNG and returns its path.
