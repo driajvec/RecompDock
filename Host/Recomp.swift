@@ -256,7 +256,7 @@ final class Compiler: ObservableObject {
             let otherMetal = usesNxnative && metal != nil && tested != nil && metal != tested
             if let metal { note("Metal compiler: \(metal)" + (tested.map { ", nxnative tested with \($0)" } ?? "")) }
 
-            let head = toolIsGit ? tool.flatMap(Shell.gitHead) : nil
+            var head = toolIsGit ? tool.flatMap(Shell.gitHead) : nil
             if let head { note("Recomp tool at \(head.commit)") }
 
             func freshScratch() {
@@ -290,6 +290,23 @@ final class Compiler: ObservableObject {
                 if Compiler.downloadMetalToolchain(log: log) {
                     freshScratch()
                     status = build(used)
+                }
+            }
+
+            // The recomp tool itself may be what failed (an older copy missing a fix or a game's profile).
+            // If a newer version is out, update to it and build once more.
+            if status != 0, !updateToolFirst, toolIsGit, let tool {
+                Compiler.setPhase("updating the recomp tool")
+                note("The build failed; updating the recomp tool to origin/\(branch) and building again.")
+                if Compiler.updateTool(tool, branch: branch, log: log) == .updated,
+                   let newHead = Shell.gitHead(tool), newHead.commit != head?.commit {
+                    note("Recomp tool now at \(newHead.commit)")
+                    head = newHead
+                    freshScratch()
+                    status = build(used)
+                    if status == 0 { notes.append("The recomp tool was out of date, so RecompDock updated it and built again.") }
+                } else {
+                    note("No newer recomp tool to try.")
                 }
             }
 

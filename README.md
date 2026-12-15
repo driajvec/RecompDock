@@ -63,6 +63,7 @@ RecompDock fixes common setup problems on its own, so a build needs nothing from
 - **Missing Metal Toolchain:** it runs `xcodebuild -downloadComponent MetalToolchain` itself, then builds (and retries once if the build still asks for it).
 - **Untested Metal compiler:** it adds `--allow-other-metal` for nxnative unless your command already has it, and tells you when the compiler differs from the one nxnative was tested with (small graphics glitches are possible).
 - **Recomp tool not on a branch:** when updating the tool, it checks out `updateBranch` (default `main`) and fast-forwards it. A tool copy with your own edits is left as it is.
+- **Out-of-date recomp tool:** if a build fails and a newer version of the tool is out, it updates the tool and builds once more.
 
 ## Check for update
 
