@@ -55,7 +55,14 @@ The menu bar app can also build a game for you. RecompDock doesn't include a rec
    - `toolFolder`: your copy of the recomp tool. If it's a git checkout, each build records which version of the tool it used.
    - `gameFilesFolder`: where your .nup files are (default `~/Games/Game Files`).
 2. Open **Compile .nup** in the menu and pick one. The build starts straight away, with nothing to answer. Picking more queues them.
-3. When it finishes you get a notification, and the new app is moved into your games folder. If an app with that name is already there, it goes to the Trash (not deleted) and the new build takes its place, so you can put the old one back from the Trash. The temporary build folder is deleted after a good build and kept after a failed one. The .nup is never touched. Logs are in `~/Library/Logs/RecompDock`.
+3. When it finishes you get a notification, and the new app is moved into your games folder. If an app with that name is already there, it goes to the Trash (not deleted) and the new build takes its place, so you can put the old one back from the Trash. The temporary build folder is always deleted, after a failed build too, and leftovers from earlier builds are cleared when RecompDock starts. The .nup is never touched. Logs are in `~/Library/Logs/RecompDock`.
+
+RecompDock fixes common setup problems on its own, so a build needs nothing from you:
+
+- **Incomplete .nup:** before building, it compares the file's size with the size in its header. A file that was only partly copied isn't built; you get a message to copy it again.
+- **Missing Metal Toolchain:** it runs `xcodebuild -downloadComponent MetalToolchain` itself, then builds (and retries once if the build still asks for it).
+- **Untested Metal compiler:** it adds `--allow-other-metal` for nxnative unless your command already has it, and tells you when the compiler differs from the one nxnative was tested with (small graphics glitches are possible).
+- **Recomp tool not on a branch:** when updating the tool, it checks out `updateBranch` (default `main`) and fast-forwards it. A tool copy with your own edits is left as it is.
 
 ## Check for update
 

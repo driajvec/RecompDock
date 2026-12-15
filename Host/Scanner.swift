@@ -33,6 +33,7 @@ final class GameLibrary: ObservableObject {
         watchFolder()
         rescan()
         Compiler.shared.refresh()
+        Compiler.shared.cleanLeftovers()
     }
 
     // MARK: Scanning
