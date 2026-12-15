@@ -222,13 +222,21 @@ final class Compiler: ObservableObject {
             let result = Shell.run(command, in: tool ?? scratch, log: log)
             note("Build finished with exit code \(result.status)")
 
-            // Find the finished app and move it into the games folder, never over an existing one.
+            // Find the finished app and move it into the games folder. An older app with the same name
+            // goes to the Trash (not deleted), so the new build takes its place and the old one can be put back.
             var installed: URL?
             if result.status == 0, let app = Compiler.findApp(in: out) ?? Compiler.findApp(in: scratch) {
                 var dest = gamesFolder.appendingPathComponent(app.lastPathComponent)
                 if FileManager.default.fileExists(atPath: dest.path) {
-                    let base = app.deletingPathExtension().lastPathComponent
-                    dest = gamesFolder.appendingPathComponent("\(base) (build \(stamp)).app")
+                    do {
+                        var trashed: NSURL?
+                        try FileManager.default.trashItem(at: dest, resultingItemURL: &trashed)
+                        note("Moved the previous \(dest.lastPathComponent) to the Trash")
+                    } catch {
+                        let base = app.deletingPathExtension().lastPathComponent
+                        dest = gamesFolder.appendingPathComponent("\(base) (build \(stamp)).app")
+                        note("Couldn't move the previous app to the Trash (\(error.localizedDescription)); keeping both")
+                    }
                 }
                 do {
                     try FileManager.default.moveItem(at: app, to: dest)

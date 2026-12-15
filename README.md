@@ -55,11 +55,11 @@ The menu bar app can also build a game for you. RecompDock doesn't include a rec
    - `toolFolder`: your copy of the recomp tool. If it's a git checkout, each build records which version of the tool it used.
    - `gameFilesFolder`: where your .nup files are (default `~/Games/Game Files`).
 2. Open **Compile .nup** in the menu and pick one. The build starts straight away, with nothing to answer. Picking more queues them.
-3. When it finishes you get a notification, and the new app is moved into your games folder. If an app with that name is already there, the new one gets "(build date)" added, so your current one stays. The temporary build folder is deleted after a good build and kept after a failed one. The .nup is never touched. Logs are in `~/Library/Logs/RecompDock`.
+3. When it finishes you get a notification, and the new app is moved into your games folder. If an app with that name is already there, it goes to the Trash (not deleted) and the new build takes its place, so you can put the old one back from the Trash. The temporary build folder is deleted after a good build and kept after a failed one. The .nup is never touched. Logs are in `~/Library/Logs/RecompDock`.
 
 ## Check for update
 
-The circular-arrows button next to **Play** in the widget (and **Check for Update** in the menu) compares the tool version a game was built with against the latest in the tool's repo (`toolFolder`'s git remote, or `updateRepo` on GitHub). It sorts the newer changes into fixes, speed-ups and changes that mention the game, counts the game's crash reports from the last 30 days, and tells you whether a rebuild is worth it. From there you can open the changes, or update the tool and rebuild as a separate app.
+The circular-arrows button next to **Play** in the widget (and **Check for Update** in the menu) compares the tool version a game was built with against the latest in the tool's repo (`toolFolder`'s git remote, or `updateRepo` on GitHub). It sorts the newer changes into fixes, speed-ups and changes that mention the game, counts the game's crash reports from the last 30 days, and tells you whether a rebuild is worth it. From there you can open the changes, or update the tool and rebuild; the old app goes to the Trash.
 
 Games built before this feature have no record of their tool version, so the check goes by when the app was made.
 

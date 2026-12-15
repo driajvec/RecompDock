@@ -271,7 +271,7 @@ final class UpdateChecker: ObservableObject {
         if v.rebuild && findings.total > 0 {
             if nup == nil { detail.append("I couldn't find a .nup for this game in your game files folder, so a rebuild needs one first.") }
             else if (settings.buildCommand ?? "").isEmpty { detail.append("Set buildCommand in recomp.json to rebuild from here.") }
-            else { detail.append("A rebuild goes in as a separate app; your current one stays.") }
+            else { detail.append("A rebuild replaces this app once it builds; the current one goes to the Trash, so you can put it back.") }
         }
 
         let alert = NSAlert()
