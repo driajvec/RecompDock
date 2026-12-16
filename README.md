@@ -39,13 +39,13 @@ Not yet. A ready-made download needs to be signed and notarized by Apple so macO
 
 Each game gets box art, a logo cut-out, a background scene, a short description and a genre line on its own. After every scan, the menu bar app looks up each game by its app name, in this order, and takes each piece from the first place that has it:
 
-- **SteamGridDB**, the community art library, if a key is present: put a free key from steamgriddb.com (Preferences, then API) in `steamgriddb.key` in the settings folder. Without one this step is skipped and nothing else changes.
+- **SteamGridDB**, the community art library, if you add a free key: choose **Artwork → SteamGridDB Key…** in the menu, click **Get a Free Key…** (sign in at steamgriddb.com, then Preferences → API), paste the key and click **Save**. RecompDock checks the key and looks every game up again by itself; the menu item says whether a key is set. Without a key this step is skipped and nothing else changes. (The key is kept in `steamgriddb.key` in the settings folder.)
 - **Steam store**, no key: the 600×900 library cover, the transparent logo (shown as the large widget's cut-out), the wide library background, the short description, genres and year. Only an exact name match is used, so a soundtrack or DLC is never picked.
 - **Wikipedia**, no key, for games that aren't on Steam (Nintendo's own games, for example): the cover from the game's article and its first two sentences.
 
-Images are saved in the `found-art` folder inside the settings folder (apart from your own art) and stay on your Mac. A game that finds nothing is tried again after six hours, or straight away from the menu's **Artwork** submenu (**Look Up Missing Artwork**, or **Look Up All Artwork Again**). Adding a SteamGridDB key later looks every game up again by itself.
+Images are saved in the `found-art` folder inside the settings folder (apart from your own art) and stay on your Mac. A game that finds nothing is tried again each time RecompDock starts and after six hours, or straight away from the menu's **Artwork** submenu (**Look Up Missing Artwork**, or **Look Up All Artwork Again**). Adding a SteamGridDB key later looks every game up again by itself.
 
-You can see the lookup as it happens: the menu shows "Looking up art for …" and then what was found and what wasn't, each game in the menu has a second line saying where its art came from (SteamGridDB, Steam, Wikipedia, Your art, or No art found online), and the widget shows "Finding art…" on a game while it's being looked up.
+`found-art/lookup.log` lists each lookup step by step (the name searched, what Steam and Wikipedia answered), so a miss can be explained. You can see the lookup as it happens: the menu shows "Looking up art for …" and then what was found and what wasn't, each game in the menu has a second line saying where its art came from (SteamGridDB, Steam, Wikipedia, Your art, or No art found online), and the widget shows "Finding art…" on a game while it's being looked up.
 
 Your own art in `titles.json` comes first. Found art fills in only what's missing (a game with no art of its own, or a missing background or logo). Each game's box art is also its icon in the widget's carousel. To show the found art for a game that has its own:
 

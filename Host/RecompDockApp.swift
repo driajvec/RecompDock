@@ -99,6 +99,10 @@ struct MenuContent: View {
         Menu("Artwork") {
             Button("Look Up Missing Artwork") { ArtFetcher.shared.retryMissing() }
             Button("Look Up All Artwork Again") { ArtFetcher.shared.lookUpAllAgain() }
+            Button { ArtFetcher.shared.askForSteamGridDBKey() } label: {
+                Text("SteamGridDB Key…")
+                Text(art.hasSteamGridDBKey ? "Key set" : "No key yet: free, gives the best art")
+            }
             Divider()
             Toggle("Rotate Games in Widget", isOn: Binding(get: { library.widgetRotates },
                                                            set: { library.widgetRotates = $0 }))

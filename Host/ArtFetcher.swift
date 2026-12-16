@@ -26,7 +26,7 @@ final class ArtFetcher: ObservableObject {
 
     static var artDir: URL { DockPaths.supportDir.appendingPathComponent("found-art", isDirectory: true) }
     private static var indexURL: URL { artDir.appendingPathComponent("index.json") }
-    private static let retryMissingAfter: TimeInterval = 6 * 3600
+    fileprivate static let retryMissingAfter: TimeInterval = 6 * 3600
     private static let retryErrorAfter: TimeInterval = 10 * 60
 
     private static var keepURL: URL { artDir.appendingPathComponent("use-found-art.json") }
@@ -84,6 +84,79 @@ final class ArtFetcher: ObservableObject {
         guard let file else { return nil }
         let p = Self.artDir.appendingPathComponent(file).path
         return FileManager.default.fileExists(atPath: p) ? p : nil
+    }
+
+    /// At launch: games that found nothing are looked up again, and every hour after that
+    /// any miss older than the retry time is looked up again, with no action from you.
+    func startRetrying() {
+        loadIndex()
+        index = index.filter { $0.value.box != nil || $0.value.hero != nil || $0.value.background != nil }
+        saveIndex()
+        Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                let f = ArtFetcher.shared
+                let stale = f.index.values.contains { e in
+                    e.box == nil && e.hero == nil && e.background == nil
+                        && Date().timeIntervalSince(e.checked) > ArtFetcher.retryMissingAfter
+                }
+                if stale { GameLibrary.shared.rescan() }
+            }
+        }
+    }
+
+    // MARK: SteamGridDB key (menu: Artwork → SteamGridDB Key…)
+
+    var hasSteamGridDBKey: Bool { ArtLookup.steamGridDBKey() != nil }
+
+    /// Asks for the key in a small window with a paste field, saves it and looks the games up again.
+    func askForSteamGridDBKey() {
+        let page = URL(string: "https://www.steamgriddb.com/profile/preferences/api")!
+        while true {
+            let alert = NSAlert()
+            alert.messageText = "SteamGridDB Key"
+            alert.informativeText = "SteamGridDB has the best box art, logos and backgrounds, including Nintendo games. "
+                + "Its key is free: sign in at steamgriddb.com, open Preferences → API, copy the key and paste it here. "
+                + "Leave the box empty and save to remove a key."
+            let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+            field.placeholderString = "Paste your key"
+            field.stringValue = ArtLookup.steamGridDBKey() ?? ""
+            alert.accessoryView = field
+            alert.addButton(withTitle: "Save")
+            alert.addButton(withTitle: "Get a Free Key…")
+            alert.addButton(withTitle: "Cancel")
+            alert.window.initialFirstResponder = field
+            NSApp.activate(ignoringOtherApps: true)
+            switch alert.runModal() {
+            case .alertFirstButtonReturn:
+                saveSteamGridDBKey(field.stringValue)
+                return
+            case .alertSecondButtonReturn:
+                NSWorkspace.shared.open(page)   // then show the window again for the paste
+            default:
+                return
+            }
+        }
+    }
+
+    private func saveSteamGridDBKey(_ raw: String) {
+        let key = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let file = DockPaths.supportDir.appendingPathComponent("steamgriddb.key")
+        try? FileManager.default.createDirectory(at: DockPaths.supportDir, withIntermediateDirectories: true)
+        if key.isEmpty {
+            try? FileManager.default.removeItem(at: file)
+            summary = "SteamGridDB key removed"
+            objectWillChange.send()
+            return
+        }
+        try? key.write(to: file, atomically: true, encoding: .utf8)
+        objectWillChange.send()
+        summary = "Checking your SteamGridDB key…"
+        Task {
+            let ok = await ArtLookup.steamGridDBKeyWorks(key)
+            self.summary = ok ? "SteamGridDB key saved; looking up art again"
+                              : "SteamGridDB didn't accept that key. Check it under Artwork → SteamGridDB Key…"
+            if ok { GameLibrary.shared.rescan() }   // games looked up without a key are looked up again
+        }
     }
 
     /// Forgets every result and looks all games up again.
@@ -208,6 +281,7 @@ enum ArtLookup {
 
     static func find(id: String, name: String, dir: URL) async -> Result {
         let query = cleanName(name)
+        log("\(name): looking up as \"\(query)\" (id \(id))")
         let safe = id.replacingOccurrences(of: "[^A-Za-z0-9._-]", with: "_", options: .regularExpression)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var entry = ArtEntry(name: name, checked: Date(), version: version)
@@ -233,6 +307,7 @@ enum ArtLookup {
         // 1. Steam: box (600×900 library capsule), logo cut-out, description, genres and year.
         if let steam = await steamApp(query) {
             reachedAnything = true
+            log("\(name): Steam \(steam.appID.map { "app \($0)" } ?? "has no game by this exact name")")
             if let a = steam.appID {
                 let had = (entry.box, entry.hero, entry.background)
                 let assets = await steamAssets(a)
@@ -265,6 +340,7 @@ enum ArtLookup {
             switch await wikipedia(query) {
             case .some(let hit):
                 reachedAnything = true
+                log("\(name): Wikipedia \(hit.map { "article found, cover \($0.image?.absoluteString ?? "none")" } ?? "has no article for this game")")
                 if let w = hit {
                     if entry.box == nil, let img = w.image,
                        let f = await download([img], to: dir, named: "\(safe)-box") { entry.box = f }
@@ -273,13 +349,29 @@ enum ArtLookup {
                     sources.append("wikipedia")
                 }
             case .none:
+                log("\(name): Wikipedia didn't answer")
                 if await reachable("https://en.wikipedia.org/") { reachedAnything = true }
             }
         }
 
+        log("\(name): box \(entry.box ?? "none"), logo \(entry.hero ?? "none"), background \(entry.background ?? "none"), from \(sources.isEmpty ? "nowhere" : sources.joined(separator: "+"))\(reachedAnything ? "" : " (no network)")")
         guard reachedAnything else { return .networkError }
         entry.source = sources.isEmpty ? nil : sources.joined(separator: "+")
         return (entry.box != nil || entry.hero != nil || entry.background != nil) ? .found(entry) : .missing(entry)
+    }
+
+    // MARK: Log
+
+    /// `found-art/lookup.log`: one line per step, so a miss can be explained. Kept to the last 300 lines.
+    static func log(_ line: String) {
+        let dir = DockPaths.supportDir.appendingPathComponent("found-art", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("lookup.log")
+        let stamp = ISO8601DateFormatter().string(from: Date())
+        var lines = ((try? String(contentsOf: url, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+        lines.append("\(stamp) \(line)")
+        if lines.count > 300 { lines.removeFirst(lines.count - 300) }
+        try? (lines.joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
     }
 
     // MARK: Names
@@ -375,6 +467,15 @@ enum ArtLookup {
 
     struct GridHit { var grids: [URL]; var logos: [URL]; var heroes: [URL] }
 
+    /// True when SteamGridDB answers a search with this key.
+    static func steamGridDBKeyWorks(_ key: String) async -> Bool {
+        guard let url = URL(string: "https://www.steamgriddb.com/api/v2/search/autocomplete/mario") else { return false }
+        var r = URLRequest(url: url)
+        r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        guard let (_, resp) = try? await session.data(for: r) else { return false }
+        return (resp as? HTTPURLResponse)?.statusCode == 200
+    }
+
     /// .none: not reached. .some(nil): reached, no match.
     static func steamGridDB(_ name: String, key: String) async -> GridHit?? {
         func get(_ path: String) async -> [[String: Any]]? {
@@ -432,6 +533,27 @@ enum ArtLookup {
         }
         func titleNorm(_ p: [String: Any]) -> String {
             norm((p["title"] as? String ?? "").replacingOccurrences(of: "\\s*\\([^)]*\\)$", with: "", options: .regularExpression))
+        }
+
+        // 0. Wikipedia's page summary, which follows redirects and gives the lead image directly.
+        for title in ["\(name) (video game)", name] {
+            guard let enc = title.replacingOccurrences(of: " ", with: "_")
+                    .addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(["/", "?", "#"])),
+                  let url = URL(string: "https://en.wikipedia.org/api/rest_v1/page/summary/\(enc)"),
+                  let p = await getJSON(url) as? [String: Any], p["type"] as? String == "standard" else { continue }
+            let t = norm((p["title"] as? String) ?? "")
+            let about = ((p["description"] as? String ?? "") + " " + (p["extract"] as? String ?? "")).lowercased()
+            guard t == want, about.contains("game") else { continue }
+            let img = ((p["originalimage"] as? [String: Any])?["source"] as? String)
+                ?? ((p["thumbnail"] as? [String: Any])?["source"] as? String)
+            let extract = (p["extract"] as? String).map { s -> String in
+                // First two sentences, like the other path.
+                let parts = s.components(separatedBy: ". ")
+                return parts.prefix(2).joined(separator: ". ") + (parts.count > 2 ? "." : "")
+            }
+            let desc = (p["description"] as? String).flatMap { $0.count <= 40 ? $0 : nil }
+            return .some(WikiHit(image: img.flatMap { $0.lowercased().hasSuffix(".svg") ? nil : URL(string: $0) },
+                                 extract: extract, description: desc))
         }
 
         // 1. The article titled like the game, or "<name> (video game)".

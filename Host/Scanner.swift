@@ -39,6 +39,7 @@ final class GameLibrary: ObservableObject {
     func start() {
         DockStatus.setChecking(nil)   // clear a check left over from a previous run
         watchFolder()
+        ArtFetcher.shared.startRetrying()
         rescan()
         Compiler.shared.refresh()
         Compiler.shared.cleanLeftovers()
@@ -120,7 +121,7 @@ final class GameLibrary: ObservableObject {
             let artSource: String
             if useOwn || (!fetchedAny && hasOwnArt) { artSource = "Your art" }
             else if fetchedAny { artSource = ArtFetcher.shared.sourceLabel(art?.source) ?? "Found online" }
-            else if art != nil { artSource = "No art found online" }
+            else if let a = art { artSource = "No art found online for \u{201C}\(ArtLookup.cleanName(a.name))\u{201D}" }
             else { artSource = "Art not looked up yet" }
 
             let boxPath = useOwn ? (own.box ?? fetched.box) : (fetched.box ?? own.box)
