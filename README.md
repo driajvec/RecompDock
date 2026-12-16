@@ -58,7 +58,7 @@ The art belongs to the game publishers and artists and is used here only for dis
 
 ## Rotation
 
-The widget moves to the next game every 12 seconds by itself. The arrows and icons still pick a game, and rotation carries on from there. Turn it off with **Artwork → Rotate Games in Widget** in the menu.
+The widget moves to the next game every 30 seconds by itself. A tap on an arrow or an icon picks that game and holds it for two minutes before rotation carries on. Turn it off with **Artwork → Rotate Games in Widget** in the menu.
 
 ## Your own titles and artwork
 

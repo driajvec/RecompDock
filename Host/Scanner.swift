@@ -146,7 +146,7 @@ final class GameLibrary: ObservableObject {
 
         do {
             try DockCatalogStore.save(DockCatalog(updated: Date(), gamesFolder: folder.path, games: found,
-                                                  rotateSeconds: widgetRotates ? 12 : 0))
+                                                  rotateSeconds: widgetRotates ? 30 : 0))
         } catch {
             problems.append("Could not save catalog: \(error.localizedDescription)")
         }

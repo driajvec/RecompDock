@@ -7,6 +7,9 @@ import ImageIO
 // MARK: - Data
 
 private let selectedIDKey = "selectedGameID"
+private let lastTapKey = "lastTapAt"
+/// After an arrow or icon tap, the widget holds still this long before rotating again.
+private let holdAfterTap: TimeInterval = 120
 
 private func loadGames() -> [DockGame] {
     DockCatalogStore.load()?.games ?? []
@@ -26,6 +29,7 @@ private func select(_ index: Int, in games: [DockGame]) {
     let n = games.count
     let i = ((index % n) + n) % n
     UserDefaults.standard.set(games[i].id, forKey: selectedIDKey)
+    UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: lastTapKey)
 }
 
 // MARK: - Images (downsampled so the extension stays well under its memory limit)
@@ -123,12 +127,18 @@ struct DockProvider: TimelineProvider {
         let now = current()
         // Rotation: step through the games on a timer, starting from the one picked last.
         // Turned off from the menu ("Rotate Games in Widget"), which writes 0.
-        let every = DockCatalogStore.load()?.rotateSeconds ?? 12
+        // A tap on an arrow or icon holds the widget on that game for a while, so taps never fight it.
+        let every = max(DockCatalogStore.load()?.rotateSeconds ?? 30, 0)
         if every > 0, now.games.count > 1 {
-            let entries = (0..<40).map { k in
-                DockEntry(date: now.date.addingTimeInterval(Double(k) * every), games: now.games,
-                          selectedIndex: (now.selectedIndex + k) % now.games.count, checkingID: now.checkingID)
+            let lastTap = Date(timeIntervalSince1970: UserDefaults.standard.double(forKey: lastTapKey))
+            let firstStep = max(now.date.addingTimeInterval(every), lastTap.addingTimeInterval(holdAfterTap))
+            var entries = [now]
+            for k in 1...20 {
+                entries.append(DockEntry(date: firstStep.addingTimeInterval(Double(k - 1) * every), games: now.games,
+                                         selectedIndex: (now.selectedIndex + k) % now.games.count,
+                                         checkingID: now.checkingID))
             }
+            // Ask again shortly after the last step, starting from the game picked last.
             completion(Timeline(entries: entries, policy: .atEnd))
         } else {
             // The host app reloads timelines whenever the games folder changes; hourly refresh is a safety net.
