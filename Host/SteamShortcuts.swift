@@ -352,9 +352,13 @@ enum SteamExport {
             copy(p, to: grid, base: "\(id)_logo", backupDir: backupDir)
         }
 
-        // Icon, kept in Steam's own folder so it doesn't depend on RecompDock's.
+        // Icon: the box art, fitted into a square over a softened copy of itself, so Steam's list
+        // shows the same cover as the library. The app's own icon only when there's no box art.
+        // Kept in Steam's own folder so it doesn't depend on RecompDock's.
         var iconPath: String?
-        if let p = g.iconPath, icon != nil {
+        if let box, let data = render(w: 512, h: 512, fill: box, center: box, scale: 1.0) {
+            iconPath = put(data, ext: "png", to: grid, base: "\(id)_icon", backupDir: backupDir)
+        } else if let p = g.iconPath, icon != nil {
             iconPath = copy(p, to: grid, base: "\(id)_icon", backupDir: backupDir)
         }
         return iconPath

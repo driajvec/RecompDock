@@ -92,7 +92,7 @@ RecompDock fixes common setup problems on its own, so a build needs nothing from
 
 ## Add your games to Steam
 
-Choose **Add Games to Steam** in the menu and every game shows up in your Steam library as a non-Steam game, with its artwork: the cover, a wide capsule, the background behind the game's page, the logo on top of it, and the icon. It uses the same art RecompDock picked for the widget; where a game has no background, one is made from its cover.
+Choose **Add Games to Steam** in the menu and every game shows up in your Steam library as a non-Steam game, with its artwork: the cover, a wide capsule, the background behind the game's page, the logo on top of it, and an icon made from the cover. It uses the same art RecompDock picked for the widget; where a game has no background, one is made from its cover.
 
 - **Steam open?** Steam only reads its list of non-Steam games when it starts, and writes its own copy back when it quits, so RecompDock never changes it while Steam is running. It asks once: **Restart Steam** (it closes Steam, adds the games and opens Steam again) or **When I Quit Steam** (the games are added the moment you quit).
 - **Every Steam account** that has signed in on this Mac gets the games.
