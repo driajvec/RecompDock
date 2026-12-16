@@ -111,6 +111,7 @@ final class GameLibrary: ObservableObject {
         var customArtIDs = Set<String>()
         var seeds: [CustomArt.Seed] = []
         let earlierArt = CustomArt.needsSeeding ? CustomArt.earlierArt() : [:]
+        let upgrading = CustomArt.needsUpgrade
         for url in appURLs {
             let bundle = Bundle(url: url)
             let info = bundle?.infoDictionary ?? [:]
@@ -138,31 +139,36 @@ final class GameLibrary: ObservableObject {
             let art = ArtFetcher.shared.entry(for: bundleID, name: lookupName)
             let keepCustom = override?.keepArt == true || !ArtFetcher.shared.prefersFoundArt(bundleID)
             wantArt.append((bundleID, lookupName))
-            let fetched = (box: ArtFetcher.shared.path(art?.box), hero: ArtFetcher.shared.path(art?.hero),
+            // Found art from before character art (lookup version 3 and older) kept a title logo in "hero".
+            let newLookup = (art?.version ?? 1) >= 4
+            let fetched = (box: ArtFetcher.shared.path(art?.box),
+                           hero: newLookup ? ArtFetcher.shared.path(art?.hero) : nil,
+                           logo: ArtFetcher.shared.path(art?.logo ?? (newLookup ? nil : art?.hero)),
                            background: ArtFetcher.shared.path(art?.background))
+            // Your own art in titles.json (the pieces picked by hand, in ~/Games/Art/launcher-art).
+            var yours: [String: String] = [:]
+            yours["icon"] = existing(override?.icon)
+            yours["box"] = existing(override?.box)
+            yours["character"] = existing(override?.hero)
+            yours["background"] = existing(override?.background)
+            if upgrading {
+                CustomArt.upgrade(title: override?.title ?? displayName, fileName: fileName, bundleID: bundleID, yours: yours)
+            }
             let folderArt = CustomArt.art(title: override?.title ?? displayName, fileName: fileName, bundleID: bundleID)
-            let own = (icon: folderArt.icon ?? existing(override?.icon),
-                       box: folderArt.box ?? existing(override?.box),
-                       hero: folderArt.logo ?? existing(override?.hero),
-                       background: folderArt.background ?? existing(override?.background))
-            let hasOwnArt = own.icon != nil || own.box != nil || own.hero != nil || own.background != nil
+            let own = (icon: folderArt.icon ?? yours["icon"],
+                       box: folderArt.box ?? yours["box"],
+                       hero: folderArt.character ?? yours["character"],
+                       logo: folderArt.logo,
+                       background: folderArt.background ?? yours["background"])
+            let hasOwnArt = own.icon != nil || own.box != nil || own.hero != nil || own.logo != nil || own.background != nil
             let useOwn = keepCustom && hasOwnArt
             if CustomArt.needsSeeding {
-                var shown: [String: String] = [:]
-                if let p = existing(override?.icon) { shown["icon"] = p }
-                if let p = useOwn ? (own.box ?? fetched.box) : (fetched.box ?? own.box) { shown["box"] = p }
-                if let p = useOwn ? (own.hero ?? fetched.hero) : (fetched.hero ?? own.hero) { shown["logo"] = p }
-                if let p = useOwn ? (own.background ?? fetched.background) : (fetched.background ?? own.background) {
-                    shown["background"] = p
-                }
-                let all = [existing(override?.box), existing(override?.hero), existing(override?.background),
-                           fetched.box, fetched.hero, fetched.background].compactMap { $0 }
-                    + (earlierArt[bundleID] ?? [])
-                seeds.append(.init(title: override?.title ?? displayName, id: bundleID, shown: shown,
-                                   others: all.filter { !shown.values.contains($0) }))
+                // Only your own art goes in, so a better find later still shows; earlier art goes in "Other Art".
+                seeds.append(.init(title: override?.title ?? displayName, id: bundleID, shown: yours,
+                                   others: (earlierArt[bundleID] ?? []).filter { !yours.values.contains($0) }))
             }
 
-            let fetchedAny = fetched.box != nil || fetched.hero != nil || fetched.background != nil
+            let fetchedAny = fetched.box != nil || fetched.hero != nil || fetched.logo != nil || fetched.background != nil
             let artSource: String
             if useOwn || (!fetchedAny && hasOwnArt) { artSource = folderArt.isEmpty ? "Your art" : "Custom Art folder" }
             else if fetchedAny { artSource = ArtFetcher.shared.sourceLabel(art?.source) ?? "Found online" }
@@ -170,8 +176,9 @@ final class GameLibrary: ObservableObject {
             else { artSource = "Art not looked up yet" }
 
             let boxPath = useOwn ? (own.box ?? fetched.box) : (fetched.box ?? own.box)
-            // The carousel shows each game's box art; the app's own icon only when there's no box art.
-            let iconPath = own.icon ?? boxPath ?? exportIcon(for: url, id: bundleID)
+            // The carousel shows each game's own app icon (or an icon in the Custom Art folder);
+            // box art only for an app whose icon can't be read.
+            let iconPath = own.icon ?? exportIcon(for: url, id: bundleID) ?? boxPath
             let version = info["CFBundleShortVersionString"] as? String
             // Switch or Switch 2, with nothing to set: nxnative writes the title ID into the app (DMTitleID)
             // and uses it in its default bundle ID (org.nxnative.<title ID>).
@@ -185,6 +192,7 @@ final class GameLibrary: ObservableObject {
                 iconPath: iconPath,
                 boxPath: boxPath,
                 heroPath: useOwn ? (own.hero ?? fetched.hero) : (fetched.hero ?? own.hero),
+                logoPath: useOwn ? (own.logo ?? fetched.logo) : (fetched.logo ?? own.logo),
                 backgroundPath: useOwn ? (own.background ?? fetched.background) : (fetched.background ?? own.background),
                 meta: override?.meta ?? art?.meta ?? (version.map { "VERSION \($0)" } ?? ""),
                 desc: override?.desc ?? art?.desc ?? "",
@@ -200,6 +208,7 @@ final class GameLibrary: ObservableObject {
             CustomArt.seed(seeds)
             DispatchQueue.main.async { [weak self] in self?.rescan() }
         }
+        if upgrading, !found.isEmpty { CustomArt.finishUpgrade() }
 
         // Start lookups first, so games being looked up show "Finding art…" in the menu and widget.
         ArtFetcher.shared.fetchMissing(wantArt)

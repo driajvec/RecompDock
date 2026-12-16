@@ -375,7 +375,8 @@ struct DockWidgetView: View {
                         .shadow(color: .black.opacity(0.45), radius: 12, y: 4)
                         .position(x: w * 0.75, y: h / 2)
                         .allowsHitTesting(false)   // never cover the carousel's buttons
-                } else if let icon = game.icon() {
+                } else if game.backgroundPath == nil, let icon = game.icon() {
+                    // No character art: the background scene shows on its own; the icon only without one.
                     ArtImage(image: icon, mode: .fit)
                         .frame(width: 160, height: 160)
                         .clipShape(RoundedRectangle(cornerRadius: 36, style: .continuous))

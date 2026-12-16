@@ -128,9 +128,14 @@ struct MenuContent: View {
             Divider()
             Button("Look Up Missing Artwork") { ArtFetcher.shared.retryMissing() }
             Button("Look Up All Artwork Again") { ArtFetcher.shared.lookUpAllAgain() }
+            Button { LaunchBox.askForPage(games: library.games) } label: {
+                Text("Set LaunchBox Page…")
+                Text("For a game LaunchBox art isn't found for")
+            }
+            .disabled(library.games.isEmpty)
             Button { ArtFetcher.shared.askForSteamGridDBKey() } label: {
                 Text("SteamGridDB Key…")
-                Text(art.hasSteamGridDBKey ? "Key set" : "No key yet: free, gives the best art")
+                Text(art.hasSteamGridDBKey ? "Key set (used only for missing art)" : "Optional, used only for missing art")
             }
             Divider()
             Toggle("Rotate Games in Widget", isOn: Binding(get: { library.widgetRotates },

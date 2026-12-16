@@ -7,7 +7,8 @@ struct DockGame: Codable, Hashable, Identifiable {
     var appPath: String
     var iconPath: String?   // square icon (custom art, or the app's own icon exported by the host)
     var boxPath: String?    // optional cover art shown next to the description
-    var heroPath: String?   // optional cut-out shown on the right of the large widget
+    var heroPath: String?   // optional character cut-out shown on the right of the large widget
+    var logoPath: String? = nil   // the game's title logo, for Steam; never drawn as the large art
     var backgroundPath: String?   // optional wide scene drawn behind the widget
     var meta: String
     var desc: String

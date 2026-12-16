@@ -51,29 +51,34 @@ Then add the widget as above. To update, replace the app with the newer download
 
 ## Artwork, found for you
 
-Each game gets box art, a logo cut-out, a background scene, a short description and a genre line on its own. After every scan, the menu bar app looks up each game by its app name, in this order, and takes each piece from the first place that has it:
+Each game gets box art, a title logo, a background scene, character art, a short description and a genre line on its own. After every scan, the menu bar app looks up each game by its app name, in this order, and takes each piece from the first place that has it:
 
-- **SteamGridDB**, the community art library, if you add a free key: choose **Artwork → SteamGridDB Key…** in the menu, click **Get a Free Key…** (sign in at steamgriddb.com, then Preferences → API), paste the key and click **Save**. RecompDock checks the key and looks every game up again by itself; the menu item says whether a key is set. Without a key this step is skipped and nothing else changes. (The key is kept in `steamgriddb.key` in the settings folder.)
-- **Steam store**, no key: the 600×900 library cover, the transparent logo (shown as the large widget's cut-out), the wide library background, the short description, genres and year. Only an exact name match is used, so a soundtrack or DLC is never picked.
-- **Wikipedia**, no key, for games that aren't on Steam (Nintendo's own games, for example): the cover from the game's article and its first two sentences.
+- **LaunchBox Games Database**, no account or key: box art (the Switch 2 edition and the North American box first), the clear logo and the fan-art background. LaunchBox asks apps not to use its search or bulk download, so RecompDock never searches it: it opens only the page of a game whose LaunchBox number it knows. Mario Tennis Fever, Mario Kart World, Donkey Kong Bananza, Metroid Prime 4: Beyond, Hyrule Warriors: Age of Imprisonment and Kirby and the Forgotten Land are built in. For any other game, find it on LaunchBox yourself, then choose **Artwork → Set LaunchBox Page…**, pick the game and paste the page's address.
+- **Steam store**, no key: the 600×900 library cover, the logo, the wide library background, the short description, genres and year. Only an exact name match is used, so a soundtrack or DLC is never picked.
+- **SteamGridDB**, the fan art library, only for what's still missing and only if you add a free key under **Artwork → SteamGridDB Key…** (kept in `steamgriddb.key` in the settings folder).
+- **Wikipedia**, no key, for games found nowhere else: the cover from the game's article and its first two sentences.
+
+**Character art** (the large figure on the right of the big widget) is then made on your Mac: macOS's subject lifting, the same feature as Copy Subject in Photos, cuts the main character out of the game's background art, or out of its box art. A cut-out that's tiny, mostly lettering or several scattered pieces is thrown away, and the widget shows the background scene on its own. A title logo is never used as the large art. Nothing is uploaded.
+
+Each game's own app icon is its icon in the widget's carousel.
 
 Images are saved in the `found-art` folder inside the settings folder (apart from your own art) and stay on your Mac. A game that finds nothing is tried again each time RecompDock starts and after six hours, or straight away from the menu's **Artwork** submenu (**Look Up Missing Artwork**, or **Look Up All Artwork Again**). Adding a SteamGridDB key later looks every game up again by itself.
 
-`found-art/lookup.log` lists each lookup step by step (the name searched, what Steam and Wikipedia answered), so a miss can be explained. You can see the lookup as it happens: the menu shows "Looking up art for …" and then what was found and what wasn't, each game in the menu has a second line saying where its art came from (SteamGridDB, Steam, Wikipedia, Custom Art folder, Your art, or No art found online), and the widget shows "Finding art…" on a game while it's being looked up.
+`found-art/lookup.log` lists each lookup step by step (the name searched, what LaunchBox, Steam and Wikipedia answered, and why a character cut-out was kept or thrown away), so a miss can be explained. You can see the lookup as it happens: the menu shows "Looking up art for …" and then what was found and what wasn't, each game in the menu has a second line saying where its art came from (LaunchBox, Steam, SteamGridDB, Wikipedia, Custom Art folder, Your art, or No art found online), and the widget shows "Finding art…" on a game while it's being looked up.
 
 ### Custom Art folder
 
-Choose **Artwork → Open Custom Art Folder** (`~/Library/Application Support/RecompDock/Custom Art`). Make one folder per game, named like the game in the menu (or its app's file name), and put in any of `box` (or `cover`), `logo` (or `hero`), `background` (or `backdrop`) and `icon`, as png, jpg, webp or heic. For example `Custom Art/Mario Tennis/box.png`. Art in this folder always wins over found art and `titles.json`; anything left out is filled in. Changes show within about 15 seconds.
+Choose **Artwork → Open Custom Art Folder** (`~/Library/Application Support/RecompDock/Custom Art`). Make one folder per game, named like the game in the menu (or its app's file name), and put in any of `box` (or `cover`), `character` (or `hero`, `art`: the large character art), `logo` (the title logo, used by Steam), `background` (or `backdrop`) and `icon`, as png, jpg, webp or heic. For example `Custom Art/Mario Tennis/box.png`. Art in this folder always wins over found art and `titles.json`; anything left out is filled in. Changes show within about 15 seconds.
 
-RecompDock never changes or deletes anything in this folder. The one exception is its first run with this feature, when it copies the art each game shows right then (plus any earlier art still on the Mac, into each game's `Other Art` folder, which isn't used) so nothing is lost. To go back to found art for a game, move its files out of the folder, or use **Use Found Art Instead** below.
+RecompDock never deletes anything in this folder and only writes to it once: the first time it runs, it copies your own art from `titles.json` in (plus any earlier art still on the Mac, into each game's `Other Art` folder, which isn't used) so nothing is lost. Updating from the build before character art does the same once, and also moves the copies of found art that the earlier build put there into `Other Art`, so better found art can show. To go back to found art for a game, move its files out of the folder, or use **Use Found Art Instead** below.
 
-Your own art (the Custom Art folder, then `titles.json`) comes first. Found art fills in only what's missing (a game with no art of its own, or a missing background or logo). Each game's box art is also its icon in the widget's carousel. To show the found art for a game that has its own:
+Your own art (the Custom Art folder, then `titles.json`) comes first. Found art fills in only what's missing (a game with no art of its own, or a missing background or logo). To show the found art for a game that has its own:
 
 - hold **Option** while clicking the menu bar icon and tick the game under **Use Found Art Instead**. `"keepArt": true` in `titles.json` always keeps your art.
 
 If the Option menu doesn't appear, `defaults write io.github.driajvec.recompdock showArtworkMenu -bool YES` shows it all the time.
 
-The art belongs to the game publishers and artists and is used here only for display on your own Mac; Steam's store data comes under Valve's Steam terms, SteamGridDB under its own terms, and Wikipedia text is CC BY-SA. RecompDock doesn't ship or share any of it.
+The art belongs to the game publishers and artists and is used here only for display on your own Mac; LaunchBox's images are uploaded by its users and used under its terms (its pages are read one at a time, never searched or bulk-downloaded); Steam's store data comes under Valve's Steam terms, SteamGridDB under its own terms, and Wikipedia text is CC BY-SA. RecompDock doesn't ship or share any of it.
 
 ## Rotation
 

@@ -193,7 +193,7 @@ struct SteamGame {
         appPath = g.appPath
         iconPath = g.iconPath
         boxPath = g.boxPath
-        logoPath = g.heroPath
+        logoPath = g.logoPath
         backgroundPath = g.backgroundPath
     }
 }
@@ -649,7 +649,8 @@ final class SteamSync: ObservableObject {
             return p + "@" + String(Int(d.timeIntervalSince1970))
         }
         return games.map { g in
-            [g.id, g.title, g.appPath, stamp(g.iconPath), stamp(g.boxPath), stamp(g.heroPath), stamp(g.backgroundPath)]
+            [g.id, g.title, g.appPath, stamp(g.iconPath), stamp(g.boxPath), stamp(g.logoPath), stamp(g.heroPath),
+             stamp(g.backgroundPath)]
                 .joined(separator: "|")
         }.sorted().joined(separator: "\n")
     }

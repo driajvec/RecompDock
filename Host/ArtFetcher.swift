@@ -5,7 +5,8 @@ import ImageIO
 struct ArtEntry: Codable {
     var name: String            // the name that was looked up; a renamed game is looked up again
     var box: String?            // file name in the art folder
-    var hero: String?
+    var hero: String?           // the character cut-out for the widget's large art (from version 4 on)
+    var logo: String? = nil     // the game's title logo (Steam's logo spot); never used as large art
     var background: String?     // wide scene drawn behind the widget
     var meta: String?
     var desc: String?
@@ -15,10 +16,11 @@ struct ArtEntry: Codable {
     var gridKey: Bool? = nil    // looked up with a SteamGridDB key; adding a key later looks the game up again
 }
 
-/// Gets box art, a logo cut-out, a background scene, a short description and a genre line for
-/// each game: SteamGridDB first when a key is present (`steamgriddb.key` in the support folder),
-/// then Steam's public store endpoints and Wikipedia, which need no key. Runs in the background
-/// after each rescan for games without a cached result. Images stay in the support folder.
+/// Gets box art, a title logo, a background scene, a short description and a genre line for each
+/// game: LaunchBox first (Switch 2 editions, no key), then Steam's public store endpoints,
+/// SteamGridDB when a key is present, and Wikipedia. Then cuts the main character out of that art
+/// on this Mac for the widget's large art. Runs in the background after each rescan for games
+/// without a cached result. Images stay in the support folder.
 /// Found art is used by default; a game can be set to keep its own titles.json art instead.
 @MainActor
 final class ArtFetcher: ObservableObject {
@@ -47,7 +49,7 @@ final class ArtFetcher: ObservableObject {
     /// Where a game's art came from, for the menu: "SteamGridDB", "Steam + Wikipedia", ….
     func sourceLabel(_ source: String?) -> String? {
         guard let source, !source.isEmpty else { return nil }
-        let names = ["steamgriddb": "SteamGridDB", "steam": "Steam", "wikipedia": "Wikipedia"]
+        let names = ["launchbox": "LaunchBox", "steamgriddb": "SteamGridDB", "steam": "Steam", "wikipedia": "Wikipedia"]
         return source.split(separator: "+").map { names[String($0)] ?? String($0) }.joined(separator: " + ")
     }
 
@@ -90,13 +92,13 @@ final class ArtFetcher: ObservableObject {
     /// any miss older than the retry time is looked up again, with no action from you.
     func startRetrying() {
         loadIndex()
-        index = index.filter { $0.value.box != nil || $0.value.hero != nil || $0.value.background != nil }
+        index = index.filter { $0.value.box != nil || $0.value.hero != nil || $0.value.logo != nil || $0.value.background != nil }
         saveIndex()
         Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { _ in
             MainActor.assumeIsolated {
                 let f = ArtFetcher.shared
                 let stale = f.index.values.contains { e in
-                    e.box == nil && e.hero == nil && e.background == nil
+                    e.box == nil && e.hero == nil && e.logo == nil && e.background == nil
                         && Date().timeIntervalSince(e.checked) > ArtFetcher.retryMissingAfter
                 }
                 if stale { GameLibrary.shared.rescan() }
@@ -114,7 +116,8 @@ final class ArtFetcher: ObservableObject {
         while true {
             let alert = NSAlert()
             alert.messageText = "SteamGridDB Key"
-            alert.informativeText = "SteamGridDB has the best box art, logos and backgrounds, including Nintendo games. "
+            alert.informativeText = "Optional. RecompDock gets art from LaunchBox and Steam first; SteamGridDB, a fan art "
+                + "library, only fills in what they don't have. "
                 + "Its key is free: sign in at steamgriddb.com, open Preferences → API, copy the key and paste it here. "
                 + "Leave the box empty and save to remove a key."
             let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
@@ -168,10 +171,19 @@ final class ArtFetcher: ObservableObject {
         GameLibrary.shared.rescan()
     }
 
+    /// Forgets one game's result, so the next rescan looks it up again (after its LaunchBox page is set).
+    func lookUpAgain(_ id: String) {
+        loadIndex()
+        index[id] = nil
+        lastError[id] = nil
+        saveIndex()
+        GameLibrary.shared.rescan()
+    }
+
     /// Forgets games that found nothing, so the next rescan looks again.
     func retryMissing() {
         loadIndex()
-        index = index.filter { $0.value.box != nil || $0.value.hero != nil || $0.value.background != nil }
+        index = index.filter { $0.value.box != nil || $0.value.hero != nil || $0.value.logo != nil || $0.value.background != nil }
         lastError.removeAll()
         saveIndex()
         GameLibrary.shared.rescan()
@@ -207,8 +219,10 @@ final class ArtFetcher: ObservableObject {
             guard let e = index[w.id], e.name == w.name else { return true }
             if e.version ?? 1 < ArtLookup.version { return true }               // looked up by an older build
             if hasGridKey && e.gridKey != true { return true }                  // a SteamGridDB key was added since
-            let found = e.box != nil || e.hero != nil || e.background != nil
-            if found { return path(e.box) == nil && path(e.hero) == nil && path(e.background) == nil }   // files deleted
+            let found = e.box != nil || e.hero != nil || e.logo != nil || e.background != nil
+            if found {   // files deleted
+                return path(e.box) == nil && path(e.hero) == nil && path(e.logo) == nil && path(e.background) == nil
+            }
             return now.timeIntervalSince(e.checked) > Self.retryMissingAfter
         }
         guard !todo.isEmpty else { return }
@@ -228,7 +242,7 @@ final class ArtFetcher: ObservableObject {
                     case .found(let e), .missing(let e):
                         fetcher.index[w.id] = e
                         fetcher.saveIndex()
-                        return e.box != nil || e.hero != nil || e.background != nil
+                        return e.box != nil || e.hero != nil || e.logo != nil || e.background != nil
                     case .networkError:
                         fetcher.lastError[w.id] = Date()
                         return false
@@ -268,7 +282,7 @@ enum ArtLookup {
 
     // Wikimedia asks every client to say who it is; this names the app, nothing about the user.
     /// Bump when the lookup gains something, so cached results are looked up again once.
-    static let version = 3
+    static let version = 4
 
     static let userAgent = "RecompDock/1.0 (https://github.com/driajvec/RecompDock)"
 
@@ -289,45 +303,54 @@ enum ArtLookup {
         var sources: [String] = []
         var reachedAnything = false
 
-        // 0. SteamGridDB, the community art library, when a key is present: cover, logo, background.
-        if let key = steamGridDBKey() {
-            switch await steamGridDB(query, key: key) {
+        // 0. LaunchBox, for games whose LaunchBox page is known: box (Switch 2 edition), logo, background.
+        if let number = LaunchBox.number(id: id, name: name) ?? LaunchBox.number(id: id, name: query) {
+            switch await LaunchBox.images(number) {
             case .some(let hit):
                 reachedAnything = true
-                if let g = hit {
-                    if let f = await download(g.grids, to: dir, named: "\(safe)-box") { entry.box = f }
-                    if let f = await download(g.logos, to: dir, named: "\(safe)-hero") { entry.hero = f }
-                    if let f = await download(g.heroes, to: dir, named: "\(safe)-background") { entry.background = f }
-                    if entry.box != nil || entry.hero != nil || entry.background != nil { sources.append("steamgriddb") }
+                if let lb = hit {
+                    log("\(name): LaunchBox page \(number) \"\(lb.title ?? "?")\"\(lb.platform.map { " (\($0))" } ?? ""): "
+                        + "\(lb.box.count) box, \(lb.logo.count) logo, \(lb.background.count) background")
+                    entry.box = await download(lb.box, to: dir, named: "\(safe)-box")
+                    entry.logo = await download(lb.logo, to: dir, named: "\(safe)-logo")
+                    entry.background = await download(lb.background, to: dir, named: "\(safe)-background",
+                                                      accept: CharacterArt.isPoorBackground)
+                    if entry.box != nil || entry.logo != nil || entry.background != nil { sources.append("launchbox") }
+                } else {
+                    log("\(name): LaunchBox page \(number) didn't open")
                 }
-            case .none: break
+            case .none:
+                log("\(name): LaunchBox didn't answer")
             }
+        } else {
+            log("\(name): no LaunchBox page known (set one under Artwork → Set LaunchBox Page…)")
         }
 
-        // 1. Steam: box (600×900 library capsule), logo cut-out, description, genres and year.
+        // 1. Steam: box (600×900 library capsule), logo, background, description, genres and year.
         if let steam = await steamApp(query) {
             reachedAnything = true
             log("\(name): Steam \(steam.appID.map { "app \($0)" } ?? "has no game by this exact name")")
             if let a = steam.appID {
-                let had = (entry.box, entry.hero, entry.background)
+                let had = (entry.box, entry.logo, entry.background)
                 let assets = await steamAssets(a)
                 if entry.box == nil {
                     let urls = assets.box + legacySteam(a, ["library_600x900_2x.jpg", "library_600x900.jpg"])
                     entry.box = await download(urls, to: dir, named: "\(safe)-box")
                 }
-                if entry.hero == nil {
+                if entry.logo == nil {
                     let urls = assets.logo + legacySteam(a, ["logo_2x.png", "logo.png"])
-                    entry.hero = await download(urls, to: dir, named: "\(safe)-hero")
+                    entry.logo = await download(urls, to: dir, named: "\(safe)-logo")
                 }
                 if entry.background == nil {
                     let urls = assets.background + legacySteam(a, ["library_hero.jpg"])
-                    entry.background = await download(urls, to: dir, named: "\(safe)-background")
+                    entry.background = await download(urls, to: dir, named: "\(safe)-background",
+                                                      accept: CharacterArt.isPoorBackground)
                 }
                 if let d = await steamDetails(a) {
                     entry.desc = d.desc
                     entry.meta = d.meta
                 }
-                let added = (had.0 == nil && entry.box != nil) || (had.1 == nil && entry.hero != nil)
+                let added = (had.0 == nil && entry.box != nil) || (had.1 == nil && entry.logo != nil)
                     || (had.2 == nil && entry.background != nil) || entry.desc != nil
                 if added { sources.append("steam") }
             }
@@ -335,7 +358,27 @@ enum ArtLookup {
             reachedAnything = true
         }
 
-        // 2. Wikipedia: the cover from the game's article, plus its opening lines.
+        // 2. SteamGridDB, when a key is present, only for what's still missing.
+        if let key = steamGridDBKey(), entry.box == nil || entry.logo == nil || entry.background == nil {
+            switch await steamGridDB(query, key: key) {
+            case .some(let hit):
+                reachedAnything = true
+                if let g = hit {
+                    let had = (entry.box, entry.logo, entry.background)
+                    if entry.box == nil { entry.box = await download(g.grids, to: dir, named: "\(safe)-box") }
+                    if entry.logo == nil { entry.logo = await download(g.logos, to: dir, named: "\(safe)-logo") }
+                    if entry.background == nil {
+                        entry.background = await download(g.heroes, to: dir, named: "\(safe)-background",
+                                                          accept: CharacterArt.isPoorBackground)
+                    }
+                    if (had.0 == nil && entry.box != nil) || (had.1 == nil && entry.logo != nil)
+                        || (had.2 == nil && entry.background != nil) { sources.append("steamgriddb") }
+                }
+            case .none: break
+            }
+        }
+
+        // 3. Wikipedia: the cover from the game's article, plus its opening lines.
         if entry.box == nil || entry.desc == nil {
             switch await wikipedia(query) {
             case .some(let hit):
@@ -354,10 +397,27 @@ enum ArtLookup {
             }
         }
 
-        log("\(name): box \(entry.box ?? "none"), logo \(entry.hero ?? "none"), background \(entry.background ?? "none"), from \(sources.isEmpty ? "nowhere" : sources.joined(separator: "+"))\(reachedAnything ? "" : " (no network)")")
+        // 4. The character for the widget's large art, cut out on this Mac from the background, then the box.
+        let heroFile = "\(safe)-hero.png"
+        for old in ["png", "jpg", "jpeg", "webp", "img"] {
+            try? FileManager.default.removeItem(at: dir.appendingPathComponent("\(safe)-hero.\(old)"))
+        }
+        let cutFrom = [entry.background, entry.box].compactMap { $0 }.map { dir.appendingPathComponent($0) }
+        if !cutFrom.isEmpty {
+            switch CharacterArt.make(from: cutFrom, to: dir.appendingPathComponent(heroFile)) {
+            case .made:
+                entry.hero = heroFile
+                log("\(name): character cut out for the large art")
+            case .rejected(let why):
+                log("\(name): no character art (\(why)); the widget shows the background instead")
+            }
+        }
+
+        log("\(name): box \(entry.box ?? "none"), logo \(entry.logo ?? "none"), character \(entry.hero ?? "none"), background \(entry.background ?? "none"), from \(sources.isEmpty ? "nowhere" : sources.joined(separator: "+"))\(reachedAnything ? "" : " (no network)")")
         guard reachedAnything else { return .networkError }
         entry.source = sources.isEmpty ? nil : sources.joined(separator: "+")
-        return (entry.box != nil || entry.hero != nil || entry.background != nil) ? .found(entry) : .missing(entry)
+        return (entry.box != nil || entry.hero != nil || entry.logo != nil || entry.background != nil)
+            ? .found(entry) : .missing(entry)
     }
 
     // MARK: Log
@@ -611,8 +671,10 @@ enum ArtLookup {
     }
 
     /// Saves the first URL that returns a real image, keeping its extension. Returns the file name.
-    static func download(_ urls: [URL], to dir: URL, named base: String) async -> String? {
-        for url in urls {
+    /// `accept` can turn a picture down after it's saved (it returns why), and the next one is tried.
+    static func download(_ urls: [URL], to dir: URL, named base: String,
+                         accept: ((URL) -> String?)? = nil) async -> String? {
+        for url in urls.prefix(4) {
             guard let (data, resp) = try? await session.data(from: url),
                   (resp as? HTTPURLResponse)?.statusCode == 200, data.count > 1024,
                   let src = CGImageSourceCreateWithData(data as CFData, nil),
@@ -623,7 +685,13 @@ enum ArtLookup {
             for old in ["png", "jpg", "jpeg", "webp", "img"] where old != (file as NSString).pathExtension {
                 try? FileManager.default.removeItem(at: dir.appendingPathComponent("\(base).\(old)"))
             }
-            guard (try? data.write(to: dir.appendingPathComponent(file), options: .atomic)) != nil else { continue }
+            let dest = dir.appendingPathComponent(file)
+            guard (try? data.write(to: dest, options: .atomic)) != nil else { continue }
+            if let why = accept?(dest) {
+                log("skipped \(url.lastPathComponent) for \(base): \(why)")
+                try? FileManager.default.removeItem(at: dest)
+                continue
+            }
             return file
         }
         return nil

@@ -3,18 +3,21 @@ import AppKit
 /// The Custom Art folder: `~/Library/Application Support/RecompDock/Custom Art`.
 ///
 /// One sub-folder per game, named like the game. Images in it always win over art found online.
-/// RecompDock only reads this folder. The one exception is the very first run, when it copies the
-/// art each game showed at that moment (and any earlier art still on this Mac) into it, so nothing
-/// you liked is lost. After that it never writes to or deletes from this folder.
+/// RecompDock only reads this folder, with two one-time exceptions: the very first run, when it copies
+/// your own art (titles.json and any earlier art still on this Mac) into it, and the update that
+/// added character art, which moves copies of found art out to "Other Art" and brings your own
+/// art in. It never deletes anything here.
 enum CustomArt {
     static var dir: URL { DockPaths.supportDir.appendingPathComponent("Custom Art", isDirectory: true) }
     private static let seededKey = "customArtSeeded"
+    private static let upgradedKey = "customArtCharacterUpgrade"
 
     /// The art kinds and the file names (without extension) that count for each.
     static let kinds: [(kind: String, names: [String])] = [
         ("icon", ["icon"]),
         ("box", ["box", "cover", "grid"]),
-        ("logo", ["logo", "hero"]),
+        ("character", ["character", "hero", "art"]),
+        ("logo", ["logo"]),
         ("background", ["background", "backdrop"]),
     ]
     static let imageExtensions = ["png", "jpg", "jpeg", "webp", "heic", "img"]
@@ -22,9 +25,10 @@ enum CustomArt {
     struct Art: Equatable {
         var icon: String?
         var box: String?
-        var logo: String?
+        var character: String?     // the widget's large art
+        var logo: String?          // the title logo (Steam's logo spot)
         var background: String?
-        var isEmpty: Bool { icon == nil && box == nil && logo == nil && background == nil }
+        var isEmpty: Bool { icon == nil && box == nil && character == nil && logo == nil && background == nil }
     }
 
     /// A folder name made from a game's name: characters Finder can't use are replaced.
@@ -71,6 +75,7 @@ enum CustomArt {
             switch kind {
             case "icon": a.icon = p
             case "box": a.box = p
+            case "character": a.character = p
             case "logo": a.logo = p
             default: a.background = p
             }
@@ -123,9 +128,10 @@ enum CustomArt {
         return out
     }
 
-    /// Copies each game's art into its own folder, once. A game that already has a folder is left alone.
-    /// The art the game shows now goes in as icon/box/logo/background; any other art for it still on
-    /// this Mac goes in "Other Art", which RecompDock doesn't use, so you can swap pieces by hand.
+    /// Copies each game's own art into its own folder, once. A game that already has a folder is left alone.
+    /// Your art goes in as icon/box/character/background; any other art for it still on this Mac goes
+    /// in "Other Art", which RecompDock doesn't use, so you can swap pieces by hand. Found art isn't
+    /// copied, so a better find later still shows.
     static func seed(_ games: [Seed]) {
         guard needsSeeding else { return }
         let fm = FileManager.default
@@ -165,7 +171,85 @@ enum CustomArt {
             try? readMeText.write(to: readMe, atomically: true, encoding: .utf8)
         }
         UserDefaults.standard.set(true, forKey: seededKey)
+        UserDefaults.standard.set(true, forKey: upgradedKey)
         ArtLookup.log("Custom Art folder set up: copied \(copied) images for \(games.count) games")
+    }
+
+    // MARK: Character art update (once)
+
+    /// True until the folder has been brought up to date for character art.
+    static var needsUpgrade: Bool { !needsSeeding && !UserDefaults.standard.bool(forKey: upgradedKey) }
+
+    static func finishUpgrade() { UserDefaults.standard.set(true, forKey: upgradedKey) }
+
+    /// The images in the found-art folder, to spot copies of them.
+    private static var foundArtData: Set<Data> = {
+        let dir = DockPaths.supportDir.appendingPathComponent("found-art", isDirectory: true)
+        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+        return Set(files.filter { imageExtensions.contains($0.pathExtension.lowercased()) }
+            .compactMap { try? Data(contentsOf: $0) })
+    }()
+
+    /// For one game, once: copies of found art the first run put here go to "Other Art" (so found art
+    /// can be looked up again), a "logo" that is really your character art becomes "character", and
+    /// your own art from titles.json comes in where the folder has none of that kind. `yours` is
+    /// kind → file. Nothing is deleted. Returns how many files were moved or copied.
+    @discardableResult
+    static func upgrade(title: String, fileName: String, bundleID: String, yours: [String: String]) -> Int {
+        let fm = FileManager.default
+        var gameDir = folder(title: title, fileName: fileName, bundleID: bundleID)
+        if gameDir == nil {
+            guard !yours.isEmpty else { return 0 }
+            let d = dir.appendingPathComponent(folderName(title), isDirectory: true)
+            guard (try? fm.createDirectory(at: d, withIntermediateDirectories: true)) != nil else { return 0 }
+            gameDir = d
+        }
+        guard let gameDir else { return 0 }
+        var changed = 0
+        func images() -> [URL] {
+            ((try? fm.contentsOfDirectory(at: gameDir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? [])
+                .filter { imageExtensions.contains($0.pathExtension.lowercased()) }
+        }
+        func kindOf(_ f: URL) -> String? {
+            let base = f.deletingPathExtension().lastPathComponent.lowercased()
+            return kinds.first { $0.names.contains(base) }?.kind
+        }
+        func moveToOther(_ f: URL, note: String) {
+            let other = gameDir.appendingPathComponent("Other Art", isDirectory: true)
+            try? fm.createDirectory(at: other, withIntermediateDirectories: true)
+            let base = f.deletingPathExtension().lastPathComponent, ext = f.pathExtension
+            var dest = other.appendingPathComponent("\(base) (\(note)).\(ext)")
+            var n = 2
+            while fm.fileExists(atPath: dest.path) {
+                dest = other.appendingPathComponent("\(base) (\(note)) \(n).\(ext)")
+                n += 1
+            }
+            if (try? fm.moveItem(at: f, to: dest)) != nil { changed += 1 }
+        }
+        let yourData = yours.mapValues { fm.contents(atPath: $0) }
+
+        for f in images() {
+            guard let data = try? Data(contentsOf: f) else { continue }
+            if yourData.values.contains(where: { $0 == data }) {
+                // Your own art. A "logo" that is your character art gets its new name.
+                if kindOf(f) == "logo", yourData["character"] == data,
+                   !images().contains(where: { kindOf($0) == "character" }) {
+                    let dest = gameDir.appendingPathComponent("character.\(f.pathExtension)")
+                    if (try? fm.moveItem(at: f, to: dest)) != nil { changed += 1 }
+                }
+                continue
+            }
+            if foundArtData.contains(data) { moveToOther(f, note: "found online") }
+        }
+        let have = Set(images().compactMap(kindOf))
+        for (kind, src) in yours where !have.contains(kind) && fm.fileExists(atPath: src) {
+            let ext = (src as NSString).pathExtension.isEmpty ? "png" : (src as NSString).pathExtension
+            if (try? fm.copyItem(atPath: src, toPath: gameDir.appendingPathComponent("\(kind).\(ext)").path)) != nil {
+                changed += 1
+            }
+        }
+        if changed > 0 { ArtLookup.log("Custom Art: \(title): \(changed) files set up for character art") }
+        return changed
     }
 
     private static func sameFile(_ path: String, in others: Set<String>) -> Bool {
@@ -181,10 +265,11 @@ enum CustomArt {
     One folder per game, named like the game in the RecompDock menu (or its app's file name).
     Put any of these images in it (png, jpg, webp or heic):
 
-      box         portrait cover, also the game's icon in the widget's carousel (cover.png works too)
-      logo        transparent logo shown over the art (hero.png works too)
+      box         portrait cover (cover.png works too)
+      character   the large character art on the right of the big widget (hero.png or art.png work too)
+      logo        the game's title logo, used by Steam
       background  wide scene behind the widget (backdrop.png works too)
-      icon        the carousel icon, if you want something other than the box art
+      icon        the carousel icon, if you want something other than the game's own app icon
 
     Anything you leave out is filled in with found art. To go back to found art for a game,
     move its files (or its folder) out of here. The "Other Art" folders hold earlier art that
