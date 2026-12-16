@@ -43,6 +43,7 @@ rm -rf "$staged" "$old"
 # Note any widget process still running the previous build.
 old_widget_pids=(${(f)"$(pgrep -f "$widget_exec" || true)"})
 ditto "$app" "$staged"
+pgrep -qf build_ipa_from_nsp.py && echo "A game is building. It keeps going, and RecompDock picks it back up when it starts."
 pkill -f "$dest/Contents/MacOS/RecompDock" 2>/dev/null || true
 [[ -e "$dest" ]] && mv "$dest" "$old"
 mv "$staged" "$dest"

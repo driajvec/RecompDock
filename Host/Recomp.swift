@@ -325,8 +325,9 @@ final class Compiler: ObservableObject {
     /// When there isn't, it clears build leftovers that are safe to lose, and only if that's still not
     /// enough does it stop, saying how much to free, before anything is written.
     private func makeRoomThenStart(_ input: BuildInput, settings: RecompSettings, updateToolFirst: Bool) {
-        let need = DiskSpace.needed(for: input)
         let volume = settings.buildURL
+        let resuming = FileManager.default.fileExists(atPath: Self.keptWork(for: input.name, in: volume).path)
+        let need = resuming ? 10 * DiskSpace.gigabyte : DiskSpace.needed(for: input)
         guard let free = DiskSpace.free(at: volume), free < need else {
             start(input, settings: settings, updateToolFirst: updateToolFirst)
             return
@@ -370,9 +371,13 @@ final class Compiler: ObservableObject {
         let stamp = Self.stamp()
         let work = settings.buildURL.appendingPathComponent("\(Self.safe(name))-\(stamp)", isDirectory: true)
         let out = work.appendingPathComponent("output", isDirectory: true)
-        let scratch = work.appendingPathComponent("work", isDirectory: true)
+        // The recomp tool's work folder (unpacked game files, rewritten code, shader caches) is kept per game
+        // until a build of it succeeds, so a build that stops near the end picks up where it stopped.
+        let scratch = Self.keptWork(for: name, in: settings.buildURL)
         try? fm.createDirectory(at: out, withIntermediateDirectories: true)
         try? fm.createDirectory(at: scratch, withIntermediateDirectories: true)
+        fm.createFile(atPath: scratch.appendingPathComponent(Self.keepMarker).path, contents: Data(nup.path.utf8))
+        let resuming = ((try? fm.contentsOfDirectory(atPath: scratch.path)) ?? []).contains { !$0.hasPrefix(".") }
         // nxnative takes one folder per Switch game. Loose files are linked into one (no copying, nothing moved);
         // the links go when the temporary folder does.
         var gameArg = nup
@@ -466,11 +471,14 @@ final class Compiler: ObservableObject {
 
             var head = toolIsGit ? tool.flatMap(Shell.gitHead) : nil
             if let head { note("Recomp tool at \(head.commit)") }
+            if resuming { note("Using the work folder kept from the last try (\(scratch.path)), so finished steps aren't done again.") }
 
+            // Keeps the tool's work folder (its caches make a retry quick); only a half-made app is cleared.
             func freshScratch() {
-                try? FileManager.default.removeItem(at: scratch)
-                try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+                for a in ((try? FileManager.default.contentsOfDirectory(at: scratch, includingPropertiesForKeys: nil)) ?? [])
+                where a.pathExtension == "app" { try? FileManager.default.removeItem(at: a) }
             }
+            freshScratch()
             func build(_ cmd: String) -> Int32 {
                 Compiler.setPhase(nil)
                 note("Building \(nup.lastPathComponent)")
@@ -523,27 +531,9 @@ final class Compiler: ObservableObject {
             // Find the finished app and move it into the games folder. An older app with the same name
             // goes to the Trash (not deleted), so the new build takes its place and the old one can be put back.
             var installed: URL?
-            if status == 0, let app = Compiler.findApp(in: out) ?? Compiler.findApp(in: scratch)
+            if status == 0, let app = Compiler.findApp(in: out) ?? Compiler.topApp(in: scratch)
                 ?? linked.flatMap(Compiler.findApp) {
-                var dest = gamesFolder.appendingPathComponent(app.lastPathComponent)
-                if FileManager.default.fileExists(atPath: dest.path) {
-                    do {
-                        var trashed: NSURL?
-                        try FileManager.default.trashItem(at: dest, resultingItemURL: &trashed)
-                        note("Moved the previous \(dest.lastPathComponent) to the Trash")
-                    } catch {
-                        let base = app.deletingPathExtension().lastPathComponent
-                        dest = gamesFolder.appendingPathComponent("\(base) (build \(stamp)).app")
-                        note("Couldn't move the previous app to the Trash (\(error.localizedDescription)); keeping both")
-                    }
-                }
-                do {
-                    try FileManager.default.moveItem(at: app, to: dest)
-                    installed = dest
-                    note("Installed \(dest.path)")
-                } catch {
-                    note("Could not move the app into the games folder: \(error.localizedDescription)")
-                }
+                installed = Compiler.installApp(app, into: gamesFolder, stamp: stamp, note: note)
             } else if status == 0 {
                 note("The build command finished but left no .app in {out} or {work}.")
             }
@@ -556,6 +546,11 @@ final class Compiler: ObservableObject {
             let reason = installed == nil ? Compiler.failureReason(logURL) : nil
             try? FileManager.default.removeItem(at: work)
             note("Removed temporary build folder \(work.path)")
+            if installed != nil {
+                try? FileManager.default.removeItem(at: scratch)
+            } else {
+                note("Kept the recomp tool's work folder \(scratch.path), so the next build of \(name) starts where this one stopped.")
+            }
             try? log?.close()
 
             let record = installed.map {
@@ -704,9 +699,13 @@ final class Compiler: ObservableObject {
 
     /// Removes temporary folders that earlier builds left behind (for example after RecompDock quit mid-build).
     /// Only folders RecompDock made are touched: ones with its marker, or older ones holding just output/ and work/.
+    /// A build still running from before a restart (installing a new RecompDock quits the old one, but
+    /// not the build) is picked back up and finished; it is never removed while it runs. A build that
+    /// finished while RecompDock was closed has its game moved into the games folder.
     func cleanLeftovers() {
         guard current == nil else { return }
         let base = RecompSettings.load().buildURL
+        let gamesFolder = GameLibrary.shared.gamesFolder
         DispatchQueue.global(qos: .utility).async {
             let fm = FileManager.default
             let dirs = (try? fm.contentsOfDirectory(at: base, includingPropertiesForKeys: nil)) ?? []
@@ -715,8 +714,130 @@ final class Compiler: ObservableObject {
                 let ours = items.contains(Compiler.marker)
                     || (d.lastPathComponent.range(of: #"-\d{8}-\d{6}$"#, options: .regularExpression) != nil
                         && !items.isEmpty && items.isSubset(of: ["output", "work", "input"]))
-                if ours { try? fm.removeItem(at: d) }
+                guard ours else { continue }
+                let nupPath = (try? String(contentsOf: d.appendingPathComponent(Compiler.marker), encoding: .utf8)) ?? ""
+                if Compiler.inUse(d) {
+                    DispatchQueue.main.async { MainActor.assumeIsolated { Compiler.shared.adopt(d, nupPath: nupPath) } }
+                    return   // one build runs at a time
+                }
+                if let app = Compiler.findApp(in: d.appendingPathComponent("output")) {
+                    let name = Compiler.buildName(d)
+                    let installed = Compiler.installApp(app, into: gamesFolder, stamp: Compiler.stamp(), note: { _ in })
+                    if installed != nil { try? fm.removeItem(at: Compiler.keptWork(for: name, in: base)) }
+                    if let installed {
+                        let record = BuildRecord(appPath: installed.path, nupPath: nupPath, toolCommit: nil,
+                                                 toolCommitDate: nil, builtAt: Date())
+                        DispatchQueue.main.async {
+                            MainActor.assumeIsolated {
+                                BuildRecords.add(record)
+                                Compiler.shared.notify("\(name) is ready", "Its build finished while RecompDock was closed, so it was added now.")
+                                GameLibrary.shared.rescan()
+                            }
+                        }
+                    }
+                }
+                try? fm.removeItem(at: d)
             }
+        }
+    }
+
+    /// Follows a build that kept running through a RecompDock restart, then finishes it as usual.
+    private func adopt(_ dir: URL, nupPath: String) {
+        guard current == nil else { return }
+        let name = Self.buildName(dir)
+        current = name
+        phase = "building (picked back up after RecompDock restarted)"
+        startedAt = (try? dir.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? Date()
+        let gamesFolder = GameLibrary.shared.gamesFolder
+        let base = RecompSettings.load().buildURL
+        let logs = logsDir
+        DispatchQueue.global(qos: .utility).async {
+            while Compiler.inUse(dir) { Thread.sleep(forTimeInterval: 15) }
+            Thread.sleep(forTimeInterval: 2)   // the build's last step moves the app into output/
+            var installed: URL?
+            if let app = Compiler.findApp(in: dir.appendingPathComponent("output")) {
+                installed = Compiler.installApp(app, into: gamesFolder, stamp: Compiler.stamp(), note: { _ in })
+            }
+            let log = Compiler.newestLog(in: logs, named: name)
+            let reason = installed == nil ? log.flatMap(Compiler.failureReason) : nil
+            try? FileManager.default.removeItem(at: dir)
+            if installed != nil { try? FileManager.default.removeItem(at: Compiler.keptWork(for: name, in: base)) }
+            let record = installed.map {
+                BuildRecord(appPath: $0.path, nupPath: nupPath, toolCommit: nil, toolCommitDate: nil, builtAt: Date())
+            }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    Compiler.shared.finish(name: name, installed: installed, record: record,
+                                           notes: ["RecompDock restarted during the build and picked it back up."], reason: reason)
+                }
+            }
+        }
+    }
+
+    /// The game's name from a temporary build folder ("PRAGMATA-20261216-140549" -> "PRAGMATA").
+    nonisolated static func buildName(_ dir: URL) -> String {
+        dir.lastPathComponent.replacingOccurrences(of: #"-\d{8}-\d{6}$"#, with: "", options: .regularExpression)
+    }
+
+    /// Where the recomp tool's work folder for a game is kept between builds.
+    nonisolated static func keptWork(for name: String, in buildRoot: URL) -> URL {
+        buildRoot.appendingPathComponent("\(safe(name)) (kept for the next build)", isDirectory: true)
+    }
+
+    nonisolated static let keepMarker = ".recompdock-kept"
+
+    /// True while any process (the build or one of its tools) has this folder in its command line.
+    nonisolated static func inUse(_ dir: URL) -> Bool {
+        let pattern = dir.path.replacingOccurrences(of: #"([.^$*+?()\[\]{}|\\])"#, with: #"\\$1"#, options: .regularExpression)
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+        p.arguments = ["-f", "--", pattern]
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        do { try p.run() } catch { return false }
+        p.waitUntilExit()
+        return p.terminationStatus == 0
+    }
+
+    /// The newest log for a game in the logs folder.
+    nonisolated static func newestLog(in logs: URL, named name: String) -> URL? {
+        let prefix = safe(name) + "-"
+        return ((try? FileManager.default.contentsOfDirectory(at: logs, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
+            .filter { $0.pathExtension == "log" && $0.lastPathComponent.hasPrefix(prefix) }
+            .max {
+                ((try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast)
+                    < ((try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast)
+            }
+    }
+
+    /// An .app directly inside a folder (not deeper).
+    nonisolated static func topApp(in folder: URL) -> URL? {
+        ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
+            .first { $0.pathExtension == "app" }
+    }
+
+    /// Moves a finished app into the games folder. An older app with the same name goes to the Trash
+    /// (not deleted), so the new build takes its place and the old one can be put back.
+    nonisolated static func installApp(_ app: URL, into gamesFolder: URL, stamp: String, note: (String) -> Void) -> URL? {
+        var dest = gamesFolder.appendingPathComponent(app.lastPathComponent)
+        if FileManager.default.fileExists(atPath: dest.path) {
+            do {
+                var trashed: NSURL?
+                try FileManager.default.trashItem(at: dest, resultingItemURL: &trashed)
+                note("Moved the previous \(dest.lastPathComponent) to the Trash")
+            } catch {
+                let base = app.deletingPathExtension().lastPathComponent
+                dest = gamesFolder.appendingPathComponent("\(base) (build \(stamp)).app")
+                note("Couldn't move the previous app to the Trash (\(error.localizedDescription)); keeping both")
+            }
+        }
+        do {
+            try FileManager.default.moveItem(at: app, to: dest)
+            note("Installed \(dest.path)")
+            return dest
+        } catch {
+            note("Could not move the app into the games folder: \(error.localizedDescription)")
+            return nil
         }
     }
 
@@ -850,7 +971,7 @@ enum DiskSpace {
         var cleared: [String] = []
         func remove(_ items: [URL], label: String) {
             var freed: Int64 = 0
-            for i in items {
+            for i in items where !Compiler.inUse(i) {
                 let s = size(of: i)
                 if (try? fm.removeItem(at: i)) != nil { freed += s }
             }
@@ -864,6 +985,10 @@ enum DiskSpace {
                     && !items.isEmpty && items.isSubset(of: ["output", "work", "input"]))
         }
         remove(builds, label: "old RecompDock build folders")
+        let kept = ((try? fm.contentsOfDirectory(at: buildRoot, includingPropertiesForKeys: nil)) ?? []).filter {
+            fm.fileExists(atPath: $0.appendingPathComponent(Compiler.keepMarker).path)
+        }
+        remove(kept, label: "work folders kept from builds that didn't finish")
 
         var nxWork: [URL] = []
         for root in [gameFiles] + ((try? fm.contentsOfDirectory(at: gameFiles, includingPropertiesForKeys: nil)) ?? []) {
