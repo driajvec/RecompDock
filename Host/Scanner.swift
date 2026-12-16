@@ -17,6 +17,29 @@ final class GameLibrary: ObservableObject {
         set { UserDefaults.standard.set(newValue, forKey: "widgetRotates"); objectWillChange.send(); rescan() }
     }
 
+    /// The Show choice in the menu (All, Switch 2 or Switch). The widget follows it through the catalog.
+    var show: GameSystem? {
+        get { UserDefaults.standard.string(forKey: "showSystem").flatMap(GameSystem.init(rawValue:)) }
+        set { UserDefaults.standard.set(newValue?.rawValue, forKey: "showSystem"); objectWillChange.send(); rescan() }
+    }
+
+    /// The systems the games are tagged with, Switch 2 first.
+    var systems: [GameSystem] { GameSystem.allCases.filter { s in games.contains { $0.system == s } } }
+
+    /// The games in the menu: those of the Show choice, or all when no game has that system.
+    var shownGames: [DockGame] {
+        guard let s = show, systems.contains(s) else { return games }
+        return games.filter { $0.system == s }
+    }
+
+    /// The widget's system label was tapped: All, then each system that has games, then All again.
+    func cycleShow() {
+        let order: [GameSystem?] = [nil] + systems
+        guard order.count > 1 else { return }
+        let i = order.firstIndex(of: show.flatMap { systems.contains($0) ? $0 : nil }) ?? 0
+        show = order[(i + 1) % order.count]
+    }
+
     private var watcher: DispatchSourceFileSystemObject?
     private var customArtSignature = ""
     private var pendingRescan: DispatchWorkItem?
@@ -150,6 +173,11 @@ final class GameLibrary: ObservableObject {
             // The carousel shows each game's box art; the app's own icon only when there's no box art.
             let iconPath = own.icon ?? boxPath ?? exportIcon(for: url, id: bundleID)
             let version = info["CFBundleShortVersionString"] as? String
+            // Switch or Switch 2, with nothing to set: nxnative writes the title ID into the app (DMTitleID)
+            // and uses it in its default bundle ID (org.nxnative.<title ID>).
+            let titleID = (info["DMTitleID"] as? String)
+                ?? (bundleID.lowercased().hasPrefix("org.nxnative.") ? String(bundleID.dropFirst("org.nxnative.".count)) : nil)
+            let system = override?.system.flatMap(GameSystem.parse) ?? titleID.flatMap(GameSystem.fromTitleID)
             found.append(DockGame(
                 id: bundleID,
                 title: override?.title ?? displayName,
@@ -160,7 +188,8 @@ final class GameLibrary: ObservableObject {
                 backgroundPath: useOwn ? (own.background ?? fetched.background) : (fetched.background ?? own.background),
                 meta: override?.meta ?? art?.meta ?? (version.map { "VERSION \($0)" } ?? ""),
                 desc: override?.desc ?? art?.desc ?? "",
-                artSource: artSource))
+                artSource: artSource,
+                system: system))
             if hasOwnArt { customArtIDs.insert(bundleID) }
         }
         found.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
@@ -178,7 +207,7 @@ final class GameLibrary: ObservableObject {
 
         do {
             try DockCatalogStore.save(DockCatalog(updated: Date(), gamesFolder: folder.path, games: found,
-                                                  rotateSeconds: widgetRotates ? 30 : 0))
+                                                  rotateSeconds: widgetRotates ? 30 : 0, show: show))
         } catch {
             problems.append("Could not save catalog: \(error.localizedDescription)")
         }
@@ -317,6 +346,8 @@ final class GameLibrary: ObservableObject {
                 if games.first(where: { $0.id == id }) == nil { rescan() }
                 if let game = games.first(where: { $0.id == id }) { UpdateChecker.shared.check(game) }
             }
+        case "show":
+            cycleShow()
         default:
             rescan()
         }

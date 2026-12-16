@@ -257,19 +257,20 @@ final class UpdateChecker: ObservableObject {
         let v = Self.judge(title: game.title, findings: findings, crashes: crashes)
         var detail = v.detail
 
-        // Which .nup a rebuild would use: the one it was built from, else one whose name matches the game.
+        // Which game files a rebuild would use: the ones it was built from, else ones whose name matches the game
+        // (a .nup for Switch 2, .nsp/.xci files for Switch).
         let nup: URL? = {
             if let p = record?.nupPath, FileManager.default.fileExists(atPath: p) { return URL(fileURLWithPath: p) }
             Compiler.shared.refresh()
             let words = Self.keywords(for: game.title)
-            return Compiler.shared.nupFiles.first { u in
-                let n = u.lastPathComponent.lowercased()
-                return !words.isEmpty && words.allSatisfy { n.contains($0) }
-            }
+            return Compiler.shared.inputs.first { i in
+                let n = i.name.lowercased()
+                return (game.system == nil || i.system == game.system) && !words.isEmpty && words.allSatisfy { n.contains($0) }
+            }?.url
         }()
         let canBuild = nup != nil && !(settings.buildCommand ?? "").isEmpty
         if v.rebuild && findings.total > 0 {
-            if nup == nil { detail.append("I couldn't find a .nup for this game in your game files folder, so a rebuild needs one first.") }
+            if nup == nil { detail.append("I couldn't find this game's files (.nup, .nsp or .xci) in your game files folder, so a rebuild needs them first.") }
             else if (settings.buildCommand ?? "").isEmpty { detail.append("Set buildCommand in recomp.json to rebuild from here.") }
             else { detail.append("A rebuild replaces this app once it builds; the current one goes to the Trash, so you can put it back.") }
         }

@@ -39,12 +39,27 @@ struct MenuContent: View {
         if library.games.isEmpty {
             Text("No games in \(DockPaths.display(library.gamesFolder.path))")
         } else {
-            ForEach(library.games) { game in
+            ForEach(library.shownGames) { game in
                 Button { library.launch(game) } label: {
                     Text(game.title)
-                    // Second line: where this game's art came from, or that it's being looked up.
-                    Text(game.findingArt == true ? "Finding art…" : (game.artSource ?? ""))
+                    // Second line: Switch or Switch 2, and where its art came from (or that it's being looked up).
+                    Text([game.system?.label, game.findingArt == true ? "Finding art…" : game.artSource]
+                        .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                 }
+            }
+        }
+        // Show: All, Switch 2 or Switch. The widget follows this too.
+        if !library.systems.isEmpty {
+            let shown = library.show.flatMap { library.systems.contains($0) ? $0 : nil }
+            Menu("Show: \(shown?.label ?? "All")") {
+                Picker("Show", selection: Binding(get: { shown }, set: { library.show = $0 })) {
+                    Text("All").tag(GameSystem?.none)
+                    ForEach(GameSystem.allCases, id: \.self) { s in
+                        Text(s.label).tag(Optional(s))
+                    }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
             }
         }
         if !art.lookingUp.isEmpty {
@@ -54,13 +69,22 @@ struct MenuContent: View {
             Text(s)
         }
         Divider()
-        // Pick a .nup and the build runs on its own; the finished app lands in the games folder.
-        Menu("Compile .nup") {
-            if compiler.nupFiles.isEmpty {
-                Text("No .nup files in \(DockPaths.display(RecompSettings.load().gameFilesURL.path))")
+        // Pick a game and the build runs on its own; the finished app lands in the games folder.
+        // Switch 2: .nup files. Switch: .nsp/.xci files (loose or one folder per game).
+        Menu("Compile Game") {
+            if compiler.inputs.isEmpty {
+                Text("No .nup, .nsp or .xci files in \(DockPaths.display(RecompSettings.load().gameFilesURL.path))")
             } else {
-                ForEach(compiler.nupFiles, id: \.self) { nup in
-                    Button(nup.deletingPathExtension().lastPathComponent) { compiler.compile(nup) }
+                let kinds = GameSystem.allCases.filter { k in compiler.inputs.contains { $0.system == k } }
+                ForEach(kinds, id: \.self) { kind in
+                    let list = compiler.inputs.filter { $0.system == kind }
+                    if kinds.count > 1 {
+                        Section(kind.label) {
+                            ForEach(list) { input in Button(input.name) { compiler.compile(input) } }
+                        }
+                    } else {
+                        ForEach(list) { input in Button(input.name) { compiler.compile(input) } }
+                    }
                 }
             }
             Divider()

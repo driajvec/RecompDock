@@ -11,8 +11,9 @@ private let lastTapKey = "lastTapAt"
 /// After an arrow or icon tap, the widget holds still this long before rotating again.
 private let holdAfterTap: TimeInterval = 60
 
+/// The games for the menu's Show choice (All, Switch 2 or Switch).
 private func loadGames() -> [DockGame] {
-    DockCatalogStore.load()?.games ?? []
+    DockCatalogStore.load()?.shownGames ?? []
 }
 
 private func selectedIndex(in games: [DockGame]) -> Int {
@@ -102,6 +103,11 @@ struct DockEntry: TimelineEntry {
     let games: [DockGame]
     let selectedIndex: Int
     var checkingID: String? = nil
+    /// The corner label: "All", "Switch" or "Switch 2"; nil when no game is tagged with a system.
+    var systemLabel: String? = nil
+    /// True when games of both systems are installed, so a tap on the label switches between them.
+    var canSwitchSystem = false
+    var shownSystem: GameSystem? = nil
     var selected: DockGame? { games.indices.contains(selectedIndex) ? games[selectedIndex] : nil }
 }
 
@@ -111,9 +117,14 @@ struct DockProvider: TimelineProvider {
     }
 
     private func current() -> DockEntry {
-        let games = loadGames()
+        let catalog = DockCatalogStore.load()
+        let games = catalog?.shownGames ?? []
+        let systems = catalog?.systems ?? []
+        let shown = catalog?.effectiveShow
         return DockEntry(date: Date(), games: games, selectedIndex: selectedIndex(in: games),
-                         checkingID: DockStatus.checkingID())
+                         checkingID: DockStatus.checkingID(),
+                         systemLabel: systems.isEmpty ? nil : (shown?.label ?? (systems.count == 1 ? systems[0].label : "All")),
+                         canSwitchSystem: systems.count > 1, shownSystem: shown)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (DockEntry) -> Void) {
@@ -136,7 +147,8 @@ struct DockProvider: TimelineProvider {
             for k in 1...20 {
                 entries.append(DockEntry(date: firstStep.addingTimeInterval(Double(k - 1) * every), games: now.games,
                                          selectedIndex: (now.selectedIndex + k) % now.games.count,
-                                         checkingID: now.checkingID))
+                                         checkingID: now.checkingID, systemLabel: now.systemLabel,
+                                         canSwitchSystem: now.canSwitchSystem, shownSystem: now.shownSystem))
             }
             // Ask again shortly after the last step, starting from the game picked last.
             completion(Timeline(entries: entries, policy: .atEnd))
@@ -226,9 +238,34 @@ struct DockWidgetView: View {
     }
 
     private var countLabel: some View {
-        Text(entry.games.count == 1 ? "1 Game Installed" : "\(entry.games.count) Games Installed")
+        let n = entry.games.count
+        let kind = entry.shownSystem.map { " \($0.label)" } ?? ""
+        return Text(n == 1 ? "1\(kind) Game Installed" : "\(n)\(kind) Games Installed")
             .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(.primary.opacity(0.85))
+    }
+
+    /// The small system label in a corner. With games of both systems installed, a tap moves it on:
+    /// All, Switch 2, Switch. The menu's Show submenu does the same.
+    @ViewBuilder private var systemTag: some View {
+        if let label = entry.systemLabel {
+            let tag = HStack(spacing: 4) {
+                Text(label.uppercased()).font(.system(size: 9, weight: .heavy)).tracking(0.6)
+                if entry.canSwitchSystem {
+                    Image(systemName: "arrow.left.arrow.right").font(.system(size: 7, weight: .bold))
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .modifier(Pill())
+            if entry.canSwitchSystem {
+                Link(destination: DockURL.nextSystem) { tag }
+                    .help("Switch between All, Switch 2 and Switch")
+                    .accessibilityLabel("Showing \(label). Tap to switch.")
+            } else {
+                tag
+            }
+        }
     }
 
     private func arrow(_ delta: Int) -> some View {
@@ -346,6 +383,13 @@ struct DockWidgetView: View {
                         .allowsHitTesting(false)
                 }
 
+                // System label in the top-right corner.
+                systemTag
+                    .frame(height: headerHeight)
+                    .frame(width: w - 28, alignment: .trailing)
+                    .padding(.horizontal, 14)
+                    .padding(.top, top)
+
                 // Arrows at the far edges, lined up with the carousel (same spacing, header hidden).
                 if entry.games.count > 1 {
                     VStack(spacing: 8) {
@@ -385,7 +429,7 @@ struct DockWidgetView: View {
 
     private var large: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack { badge; Spacer(); countLabel }
+            HStack(spacing: 8) { badge; systemTag; Spacer(); countLabel }
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
                 ForEach(Array(entry.games.prefix(4).enumerated()), id: \.offset) { _, game in
                     Link(destination: DockURL.launch(game)) {
@@ -416,7 +460,12 @@ struct DockWidgetView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(game.title).font(.system(size: 13, weight: .bold)).lineLimit(1)
                     if game.findingArt == true { findingArt }
-                    else { Text(game.meta).font(.system(size: 8.5, weight: .bold)).foregroundStyle(.secondary).lineLimit(1) }
+                    else {
+                        HStack(spacing: 6) {
+                            systemTag
+                            Text(game.meta).font(.system(size: 8.5, weight: .bold)).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
                 }
                 Spacer(minLength: 6)
                 playButton(game)

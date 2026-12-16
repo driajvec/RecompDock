@@ -2,7 +2,7 @@
 
 I wanted a simple way to launch the games I already had on my Mac without digging through folders. RecompDock is a desktop widget plus a small menu bar app that does just that.
 
-It doesn't include or download any games. It launches apps that are already on your Mac and can run your own recomp tool to build one from a .nup you own.
+It's for natively recompiled Switch and Switch 2 games. It doesn't include or download any games. It launches apps that are already on your Mac and can run your own recomp tool (such as nxnative) to build one from game files you own: a Switch 2 `.nup`, or a Switch game's `.nsp`/`.xci` files.
 
 📖 **New here? Read the [RecompDock User Manual](docs/MANUAL.md)** for setup, building games, updates and troubleshooting, step by step.
 
@@ -13,6 +13,8 @@ It doesn't include or download any games. It launches apps that are already on y
 - The menu bar menu also lists the games, so you can launch from there too.
 
 The widget comes in small, medium, large and extra large. In the extra large one you can step through the games with the arrows.
+
+Each game is tagged **Switch** or **Switch 2** by itself, from the title ID nxnative writes into the app. The menu's **Show** submenu (All / Switch 2 / Switch) picks which games the menu and widget show, and the small label in the widget's corner does the same with a tap.
 
 ## Install
 
@@ -86,19 +88,21 @@ If you'd rather pick the art yourself, or a game isn't found, create `~/Library/
 - `icon`, `box`, `hero`, `background`: image paths, relative to that folder (for example `art/mygame-hero.png`), or absolute
 - `keepArt`: `true` to always show this art, even if the game is ticked under Use Found Art Instead
 - `app`: an extra app to show even though it lives outside the games folder
+- `system`: `switch` or `switch2`, only for an app RecompDock can't tag by itself (apps from nxnative are tagged automatically)
 
 Then choose **Rescan** from the menu. Artwork stays on your Mac; nothing in this repo ships any.
 
-## Building games from .nup files (test branch)
+## Building games (test branch)
 
-The menu bar app can also build a game for you. RecompDock doesn't include a recompiler; it runs the one you already use, on .nup dumps of games you own.
+The menu bar app can also build a game for you. RecompDock doesn't include a recompiler; it runs the one you already use, on games you own: Switch 2 `.nup` files (or a folder holding one), and Switch `.nsp`, `.xci`, `.nsz` or `.xcz` files, loose or one folder per game. Loose Switch files are grouped by the title ID in their names, so a base game, its update and DLC build together.
 
-1. Create `recomp.json` in the settings folder (see `recomp.example.json`). Choosing a .nup before it exists creates a starter file.
-   - `buildCommand`: the command that builds one game. RecompDock fills in `{nup}`, `{name}`, `{out}` (where the finished `.app` should end up; RecompDock also looks in `{work}`), `{work}` (temporary files) and `{tool}`.
+1. Create `recomp.json` in the settings folder (see `recomp.example.json`). Choosing a game before it exists creates a starter file.
+   - `buildCommand`: the command that builds one game. RecompDock fills in `{nup}` (the .nup, or a folder of the Switch game's files), `{name}`, `{out}` (where the finished `.app` should end up; RecompDock also looks in `{work}`), `{work}` (temporary files), `{tool}` and `{keys}`.
    - `toolFolder`: your copy of the recomp tool. If it's a git checkout, each build records which version of the tool it used.
-   - `gameFilesFolder`: where your .nup files are (default `~/Games/Game Files`).
-2. Open **Compile .nup** in the menu and pick one. The build starts straight away, with nothing to answer. Picking more queues them.
-3. When it finishes you get a notification, and the new app is moved into your games folder. If an app with that name is already there, it goes to the Trash (not deleted) and the new build takes its place, so you can put the old one back from the Trash. The temporary build folder is always deleted, after a failed build too, and leftovers from earlier builds are cleared when RecompDock starts. The .nup is never touched. Logs are in `~/Library/Logs/RecompDock`.
+   - `gameFilesFolder`: where your game files are (default `~/Games/Game Files`).
+   - `keysFile` (optional): your `prod.keys`. Switch games need it, Switch 2 games don't. RecompDock finds it by itself in the game files folder, `~/.switch`, Ryujinx or yuzu-family folders and `~/Games`, and adds `-k` for nxnative.
+2. Open **Compile Game** in the menu and pick one. The build starts straight away, with nothing to answer. Picking more queues them.
+3. When it finishes you get a notification, and the new app is moved into your games folder. If an app with that name is already there, it goes to the Trash (not deleted) and the new build takes its place, so you can put the old one back from the Trash. The temporary build folder is always deleted, after a failed build too, and leftovers from earlier builds are cleared when RecompDock starts. Your game files are never touched. Logs are in `~/Library/Logs/RecompDock`.
 
 RecompDock fixes common setup problems on its own, so a build needs nothing from you:
 

@@ -13,6 +13,34 @@ struct DockGame: Codable, Hashable, Identifiable {
     var desc: String
     var artSource: String? = nil  // where the art came from, shown in the menu: "Steam", "Your art", …
     var findingArt: Bool? = nil   // true while the menu bar app is looking up this game's art
+    var system: GameSystem? = nil // Switch or Switch 2, from the app's title ID; nil when it can't be told
+}
+
+/// Which console a game was made for. nxnative builds both; the title ID's first byte tells them apart
+/// (01… for Switch games, 04… for Switch 2 games and Switch 2 Editions).
+enum GameSystem: String, Codable, CaseIterable, Hashable {
+    case switch2 = "switch2"
+    case switch1 = "switch"
+
+    var label: String { self == .switch2 ? "Switch 2" : "Switch" }
+
+    static func fromTitleID(_ s: String) -> GameSystem? {
+        let hex = s.trimmingCharacters(in: .whitespaces).lowercased()
+        guard hex.count == 16, let v = UInt64(hex, radix: 16) else { return nil }
+        switch v >> 56 {
+        case 0x04: return .switch2
+        case 0x01: return .switch1
+        default: return nil
+        }
+    }
+
+    /// For titles.json: "switch", "switch1", "switch 2", "switch2", "sw2"…
+    static func parse(_ s: String) -> GameSystem? {
+        let t = s.lowercased().replacingOccurrences(of: " ", with: "")
+        if ["switch2", "sw2", "ns2", "2"].contains(t) { return .switch2 }
+        if ["switch", "switch1", "sw1", "ns", "ns1", "1"].contains(t) { return .switch1 }
+        return nil
+    }
 }
 
 struct DockCatalog: Codable {
@@ -20,6 +48,16 @@ struct DockCatalog: Codable {
     var gamesFolder: String?
     var games: [DockGame]
     var rotateSeconds: Double? = nil   // the widget moves to the next game this often; 0 turns it off
+    var show: GameSystem? = nil         // the Show choice in the menu: one system, or nil for all games
+}
+
+extension DockCatalog {
+    /// The systems that at least one game is tagged with, Switch 2 first.
+    var systems: [GameSystem] { GameSystem.allCases.filter { s in games.contains { $0.system == s } } }
+    /// The Show choice in effect: nil (all) when no game is tagged with the chosen system.
+    var effectiveShow: GameSystem? { show.flatMap { s in systems.contains(s) ? s : nil } }
+    /// The games the widget shows for the Show choice.
+    var shownGames: [DockGame] { effectiveShow.map { s in games.filter { $0.system == s } } ?? games }
 }
 
 /// Optional local metadata, read from `titles.json` in the support folder.
@@ -34,6 +72,7 @@ struct TitleOverride: Codable {
     var hero: String?
     var background: String?
     var keepArt: Bool?      // true: always use this entry's art, never art found online
+    var system: String?     // "switch" or "switch2", only needed for an app RecompDock can't tell by itself
     var app: String?        // an extra app to include even though it lives outside the games folder
 }
 
@@ -128,6 +167,8 @@ enum DockURL {
         return c.url ?? open
     }
     static let open = URL(string: "\(scheme)://open")!
+    /// The widget's system label: moves Show on to the next system (All, Switch 2, Switch).
+    static let nextSystem = URL(string: "\(scheme)://show")!
 }
 
 let widgetKind = "RecompDockWidget"

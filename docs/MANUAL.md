@@ -3,9 +3,9 @@
 # 🎮 RecompDock User Manual
 
 **Your Mac games, one click away.**
-A desktop widget and a small menu bar app that launch the games already on your Mac, and can build new ones from your own `.nup` files.
+A desktop widget and a small menu bar app that launch the Switch and Switch 2 games already on your Mac, and can build new ones from your own game files.
 
-[Install](#1-install) · [First run](#2-first-run) · [The widget](#3-the-widget) · [The menu](#4-the-menu-bar-app) · [Building games](#5-building-games-from-nup-files) · [Updates](#6-check-for-update) · [Artwork](#7-artwork) · [Steam](#8-add-your-games-to-steam) · [Help](#10-troubleshooting) · [FAQ](#11-faq)
+[Install](#1-install) · [First run](#2-first-run) · [The widget](#3-the-widget) · [The menu](#4-the-menu-bar-app) · [Building games](#5-building-games) · [Updates](#6-check-for-update) · [Artwork](#7-artwork) · [Steam](#8-add-your-games-to-steam) · [Help](#10-troubleshooting) · [FAQ](#11-faq)
 
 </div>
 
@@ -99,6 +99,7 @@ The widget comes in four sizes:
 | **Extra large** | Step through your games with the arrows |
 
 - **Play** launches the game. (The widget asks the menu bar app to open it, so keep the menu bar app running.)
+- **🧪 Coming soon: Switch or Switch 2.** A small label in the corner (top right on the extra large widget, by the game's details on medium, next to the badge on large) says which games you're looking at: **All**, **Switch** or **Switch 2**. If you have games for both, tap it to switch. It follows the menu's **Show** choice, and the menu follows it.
 - The **circular-arrows button** next to Play checks whether the game has a worthwhile update. While it works, the button reads **Checking…**. See [Check for update](#6-check-for-update).
 
 **🧪 Coming soon: rotation.** The widget moves to the next game every 30 seconds. Click an arrow or an icon and it holds that game for a minute before carrying on. Turn it off under **Artwork → Rotate Games in Widget**.
@@ -111,8 +112,9 @@ Click the RecompDock icon in the menu bar for:
 
 | Menu item | What it does |
 |---|---|
-| **Your games** | Click any game to launch it |
-| **Compile .nup** | Pick a `.nup` file to build into a game. **Refresh List** looks for new files |
+| **Your games** | Click any game to launch it. Under each name: Switch or Switch 2, and where its art came from |
+| **🧪 Show** | **All**, **Switch 2** or **Switch**. The menu and the widget show only those games |
+| **Compile Game** | Pick a game to build: Switch 2 `.nup` files, and Switch `.nsp`/`.xci` files. **Refresh List** looks for new files |
 | **Check for Update** | Pick a game to see if a rebuild is worth it |
 | **Show Build Log** | Opens the log for the latest build |
 | **Rescan** | Reads the games folder again (handy after editing `titles.json`) |
@@ -126,13 +128,19 @@ Click the RecompDock icon in the menu bar for:
 
 ---
 
-## 5. Building games from .nup files
+## 5. Building games
 
-RecompDock can turn a `.nup` dump of a game you own into a Mac app. It doesn't include a recompiler. It runs the recomp tool you already use and handles the busywork around it.
+RecompDock can turn a game you own into a Mac app: a Switch 2 game from its `.nup` file, or (🧪 coming soon) a Switch game from its `.nsp`, `.xci`, `.nsz` or `.xcz` files. It doesn't include a recompiler. It runs the recomp tool you already use (such as nxnative, which builds both) and handles the busywork around it.
+
+**Where the files go.** Put them in your game files folder (`~/Games/Game Files` by default):
+
+- **Switch 2:** the `.nup` file, or a folder holding it.
+- **Switch:** the game's files loose in the folder, or one folder per game. Loose files are grouped by the title ID in their names (`Game [010015100B514000][v0].nsp`), so the base game, its update and its DLC build together.
+- **prod.keys:** Switch games need your `prod.keys`; Switch 2 games don't. RecompDock finds it by itself in the game files folder, the game's own folder, `~/.switch`, the Ryujinx and yuzu-family folders, or `~/Games`, and passes it to nxnative. Only if there's none anywhere does it ask you to put one in the game files folder. To point at a particular file, set `keysFile` in `recomp.json`.
 
 ### Set it up once
 
-Create `recomp.json` in your settings folder. (If you pick a `.nup` before this file exists, RecompDock makes a starter one and opens it for you.) It looks like this:
+Create `recomp.json` in your settings folder. (If you pick a game before this file exists, RecompDock makes a starter one and opens it for you.) It looks like this:
 
 ```json
 {
@@ -146,19 +154,20 @@ Create `recomp.json` in your settings folder. (If you pick a `.nup` before this 
 
 | Setting | What it means |
 |---|---|
-| `buildCommand` | The command that builds one game. RecompDock fills in `{nup}` (the file), `{name}` (the game's name), `{out}` (where the finished `.app` goes), `{work}` (a temporary folder) and `{tool}` (your tool folder) |
+| `buildCommand` | The command that builds one game. RecompDock fills in `{nup}` (the `.nup`, or a folder of the Switch game's files), `{name}` (the game's name), `{out}` (where the finished `.app` goes), `{work}` (a temporary folder), `{tool}` (your tool folder) and `{keys}` (prod.keys, for Switch games). With nxnative you don't need `{keys}`: RecompDock adds `-k` itself |
 | `toolFolder` | Your copy of the recomp tool. If it's a git checkout, each build remembers which version built it |
-| `gameFilesFolder` | Where your `.nup` files live. Default: `~/Games/Game Files` |
+| `gameFilesFolder` | Where your game files live. Default: `~/Games/Game Files` |
+| `keysFile` | Optional. Your `prod.keys`, if RecompDock can't find it by itself |
 | `updateRepo` | Optional. The tool's GitHub repo (`owner/name`), used if `toolFolder` has no git remote |
 | `updateBranch` | Optional. The branch to update the tool from. Default: `main` |
 
 ### Build a game
 
-1. Open **Compile .nup** in the menu and pick a file.
+1. Open **Compile Game** in the menu and pick a game. With both kinds there, they're listed under **Switch 2** and **Switch**.
 2. That's it. The build starts right away with nothing to answer. Pick more and they wait in line.
 3. The menu shows progress. When it's done you get a notification, and the new app lands in your games folder.
 
-**What happens to old copies?** If a game with the same name is already there, the old one goes to the **Trash** (not deleted), so you can always put it back. Your `.nup` is never touched. Temporary build files are always cleaned up, even after a failed build.
+**What happens to old copies?** If a game with the same name is already there, the old one goes to the **Trash** (not deleted), so you can always put it back. Your game files are never touched. Temporary build files are always cleaned up, even after a failed build.
 
 ### Problems it fixes for you
 
@@ -327,7 +336,7 @@ Something else with that name is already in Applications. Move it somewhere else
 <details>
 <summary><b>A build says "The .nup is incomplete; copy it again"</b></summary>
 
-The file didn't finish copying. Copy it again from the original, then pick it in **Compile .nup**.
+The file didn't finish copying. Copy it again from the original, then pick it in **Compile Game**.
 </details>
 
 <details>
@@ -365,7 +374,7 @@ Open the Trash, find the game, and choose **Put Back**. RecompDock never deletes
 ## 11. FAQ
 
 **Does RecompDock come with games?**
-No. It launches apps already on your Mac and builds from `.nup` files you own. Nothing in the repo ships any games or art.
+No. It launches apps already on your Mac and builds from game files you own. Nothing in the repo ships any games or art.
 
 **Do I need an Apple developer account?**
 No. Building it yourself uses free ad hoc signing.
@@ -377,7 +386,7 @@ It needs macOS 15 or later. Whether a particular game runs well is up to that ga
 Yes, if it can be run with one command. Put that command in `buildCommand`.
 
 **Will it mess with my files?**
-It never touches your `.nup` files, and replaced games go to the Trash rather than being deleted.
+It never touches your game files, and replaced games go to the Trash rather than being deleted.
 
 **How do I uninstall it?**
 Choose **Quit RecompDock**, remove the widget from your desktop, and drag `/Applications/RecompDock.app` to the Trash. To clear everything, also delete `~/Library/Application Support/RecompDock` and `~/Library/Logs/RecompDock`.

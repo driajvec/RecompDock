@@ -21,6 +21,9 @@ struct RecompSettings: Codable {
     var updateBranch: String?
     /// Where scratch folders go. Default: ~/Games/Build
     var buildFolder: String?
+    /// Your prod.keys, which Switch (not Switch 2) games need. Optional: RecompDock looks in the usual
+    /// places by itself (the game files folder, ~/.switch, emulator folders, ~/Games).
+    var keysFile: String?
 
     static var url: URL { DockPaths.supportDir.appendingPathComponent("recomp.json") }
 
@@ -45,6 +48,30 @@ struct RecompSettings: Codable {
         URL(fileURLWithPath: Self.nonEmpty(buildFolder).map(DockPaths.resolve) ?? DockPaths.realHome + "/Games/Build", isDirectory: true)
     }
     var toolURL: URL? { Self.nonEmpty(toolFolder).map { URL(fileURLWithPath: DockPaths.resolve($0), isDirectory: true) } }
+    /// prod.keys for Switch games: keysFile if set, else the first one found in the usual places.
+    func keysURL(near game: URL? = nil) -> URL? {
+        let h = DockPaths.realHome
+        let support = h + "/Library/Application Support"
+        var paths: [String] = []
+        if let k = Self.nonEmpty(keysFile) { paths.append(DockPaths.resolve(k)) }
+        if let game {
+            let isDir = (try? game.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+            let dir = isDir ? game : game.deletingLastPathComponent()
+            paths.append(dir.appendingPathComponent("prod.keys").path)
+        }
+        paths += [gameFilesURL.appendingPathComponent("prod.keys").path,
+                  gameFilesURL.appendingPathComponent("keys/prod.keys").path]
+        if let t = toolURL { paths += [t.appendingPathComponent("prod.keys").path, t.appendingPathComponent("keys/prod.keys").path] }
+        paths += [h + "/.switch/prod.keys",
+                  support + "/Ryujinx/system/prod.keys",
+                  support + "/yuzu/keys/prod.keys", support + "/eden/keys/prod.keys",
+                  support + "/citron/keys/prod.keys", support + "/sudachi/keys/prod.keys",
+                  support + "/suyu/keys/prod.keys", support + "/torzu/keys/prod.keys",
+                  h + "/Games/prod.keys", h + "/Games/keys/prod.keys", h + "/keys/prod.keys",
+                  h + "/Documents/prod.keys", h + "/Downloads/prod.keys"]
+        return paths.first { FileManager.default.fileExists(atPath: $0) }.map { URL(fileURLWithPath: $0) }
+    }
+
     var toolIsGit: Bool {
         guard let t = toolURL else { return false }
         return FileManager.default.fileExists(atPath: t.appendingPathComponent(".git").path)
@@ -125,6 +152,77 @@ enum Shell {
     }
 }
 
+// MARK: - What can be built
+
+/// One game in the game files folder that can be built: a Switch 2 .nup (or a folder holding one), a folder of
+/// Switch .nsp/.xci files, or loose Switch files in the folder itself, grouped by title ID (base, update and DLC).
+struct BuildInput: Hashable, Identifiable {
+    var name: String
+    /// The .nup or folder, or for loose Switch files the base game's file.
+    var url: URL
+    var system: GameSystem
+    /// Loose Switch files built together; empty for a .nup or a folder.
+    var files: [URL] = []
+
+    var id: String { url.path }
+    func matches(_ u: URL) -> Bool {
+        let p = u.standardizedFileURL.path
+        return p == url.standardizedFileURL.path || files.contains { $0.path == p }
+    }
+
+    static let packageExtensions: Set<String> = ["nsp", "xci", "nsz", "xcz"]
+
+    /// Everything buildable in a folder, sorted by name.
+    static func find(in folder: URL) -> [BuildInput] {
+        let fm = FileManager.default
+        let items = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey],
+                                                 options: [.skipsHiddenFiles])) ?? []
+        var found: [BuildInput] = []
+        var loose: [URL] = []
+        for item in items {
+            let ext = item.pathExtension.lowercased()
+            if ext == "nup" {
+                found.append(BuildInput(name: item.deletingPathExtension().lastPathComponent, url: item, system: .switch2))
+            } else if packageExtensions.contains(ext) {
+                loose.append(item.standardizedFileURL)
+            } else if (try? item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true, ext != "app" {
+                let inner = ((try? fm.contentsOfDirectory(atPath: item.path)) ?? []).map { ($0 as NSString).pathExtension.lowercased() }
+                if inner.contains("nup") {
+                    found.append(BuildInput(name: item.lastPathComponent, url: item, system: .switch2))
+                } else if inner.contains(where: packageExtensions.contains) {
+                    found.append(BuildInput(name: item.lastPathComponent, url: item, system: .switch1))
+                }
+            }
+        }
+        // Loose Switch files: one game per title ID family. A file whose name has no [title ID] is a game of its own.
+        var groups: [String: [URL]] = [:]
+        for f in loose {
+            let key = titleID(f).map { String($0 & ~UInt64(0x1FFF), radix: 16) } ?? f.path
+            groups[key, default: []].append(f)
+        }
+        for files in groups.values {
+            let sorted = files.sorted { (titleID($0) ?? .max, $0.lastPathComponent) < (titleID($1) ?? .max, $1.lastPathComponent) }
+            found.append(BuildInput(name: cleanName(sorted[0]), url: sorted[0], system: .switch1, files: sorted))
+        }
+        return found.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// The title ID in a file name such as "Game [010015100B514000][v0].nsp".
+    static func titleID(_ url: URL) -> UInt64? {
+        let n = url.lastPathComponent
+        guard let r = n.range(of: #"\[[0-9A-Fa-f]{16}\]"#, options: .regularExpression) else { return nil }
+        return UInt64(n[r].dropFirst().dropLast(), radix: 16)
+    }
+
+    /// "Super Mario Bros. Wonder [010015100B514000][v0]" → "Super Mario Bros. Wonder"
+    static func cleanName(_ url: URL) -> String {
+        let stem = url.deletingPathExtension().lastPathComponent
+        let clean = stem.replacingOccurrences(of: #"\s*[\[\(][^\]\)]*[\]\)]"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+        return clean.isEmpty ? stem : clean
+    }
+}
+
 // MARK: - Compiler
 
 /// Builds games from .nup files one at a time, with nothing to answer along the way.
@@ -132,9 +230,9 @@ enum Shell {
 final class Compiler: ObservableObject {
     static let shared = Compiler()
 
-    @Published private(set) var nupFiles: [URL] = []
+    @Published private(set) var inputs: [BuildInput] = []
     @Published private(set) var current: String?        // name of the game being built
-    @Published private(set) var queue: [URL] = []
+    @Published private(set) var queue: [BuildInput] = []
     @Published private(set) var lastResult: String?
     @Published private(set) var lastLog: URL?
     @Published fileprivate(set) var phase: String?       // a setup step running before the build itself
@@ -146,11 +244,14 @@ final class Compiler: ObservableObject {
     }
 
     func refresh() {
-        let folder = RecompSettings.load().gameFilesURL
-        let items = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil,
-                                                                  options: [.skipsHiddenFiles])) ?? []
-        nupFiles = items.filter { $0.pathExtension.lowercased() == "nup" }
-            .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        inputs = BuildInput.find(in: RecompSettings.load().gameFilesURL)
+    }
+
+    /// The game a file or folder belongs to (a rebuild passes the path it was built from).
+    func input(for url: URL) -> BuildInput? {
+        if let i = inputs.first(where: { $0.matches(url) }) { return i }
+        refresh()
+        return inputs.first { $0.matches(url) }
     }
 
     var statusLine: String? {
@@ -163,8 +264,17 @@ final class Compiler: ObservableObject {
         return lastResult
     }
 
-    /// Picking a .nup from the menu lands here; the build starts straight away (or after the one running).
-    func compile(_ nup: URL, updateToolFirst: Bool = false) {
+    /// A rebuild names the file or folder a game was built from.
+    func compile(_ url: URL, updateToolFirst: Bool = false) {
+        guard let input = input(for: url) else {
+            lastResult = "\(url.deletingPathExtension().lastPathComponent) isn't in your game files folder any more."
+            return
+        }
+        compile(input, updateToolFirst: updateToolFirst)
+    }
+
+    /// Picking a game from the menu lands here; the build starts straight away (or after the one running).
+    func compile(_ input: BuildInput, updateToolFirst: Bool = false) {
         let settings = RecompSettings.load()
         guard let cmd = settings.buildCommand, !cmd.isEmpty else {
             writeStarterSettings()
@@ -172,28 +282,62 @@ final class Compiler: ObservableObject {
             NSWorkspace.shared.activateFileViewerSelecting([RecompSettings.url])
             return
         }
-        if let problem = Self.incompleteNup(nup) {
+        var problem = Self.incompleteInput(input)
+        // Switch games (not Switch 2) need prod.keys. RecompDock finds it by itself in the usual places;
+        // only when there is none anywhere does it ask for one.
+        if problem == nil, input.system == .switch1, Self.takesKeys(cmd), !Self.hasKeysArgument(cmd),
+           settings.keysURL(near: input.url) == nil {
+            problem = "Switch games need your prod.keys. Put it in \(DockPaths.display(settings.gameFilesURL.path)) and pick the game again."
+            NSWorkspace.shared.open(settings.gameFilesURL)
+        }
+        if let problem {
             lastResult = problem
-            notify("\(nup.deletingPathExtension().lastPathComponent) can't be built yet", problem)
+            notify("\(input.name) can't be built yet", problem)
             if current == nil, !queue.isEmpty { compile(queue.removeFirst()) }
             return
         }
         if current == nil {
-            start(nup, settings: settings, updateToolFirst: updateToolFirst)
-        } else if !queue.contains(nup) {
-            queue.append(nup)
+            start(input, settings: settings, updateToolFirst: updateToolFirst)
+        } else if !queue.contains(input) {
+            queue.append(input)
         }
     }
 
-    private func start(_ nup: URL, settings: RecompSettings, updateToolFirst: Bool) {
+    /// The command runs nxnative's packing script, or has a {keys} placeholder.
+    nonisolated static func takesKeys(_ cmd: String) -> Bool {
+        cmd.contains("build_ipa_from_nsp.py") || cmd.contains("{keys}")
+    }
+
+    /// The command already names prod.keys itself.
+    nonisolated static func hasKeysArgument(_ cmd: String) -> Bool {
+        !cmd.contains("{keys}") && cmd.range(of: #"(^|\s)(-k|--keys)(\s|=)"#, options: .regularExpression) != nil
+    }
+
+    private func start(_ input: BuildInput, settings: RecompSettings, updateToolFirst: Bool) {
         let fm = FileManager.default
-        let name = nup.deletingPathExtension().lastPathComponent
+        let name = input.name
+        let nup = input.url
         let stamp = Self.stamp()
         let work = settings.buildURL.appendingPathComponent("\(Self.safe(name))-\(stamp)", isDirectory: true)
         let out = work.appendingPathComponent("output", isDirectory: true)
         let scratch = work.appendingPathComponent("work", isDirectory: true)
         try? fm.createDirectory(at: out, withIntermediateDirectories: true)
         try? fm.createDirectory(at: scratch, withIntermediateDirectories: true)
+        // nxnative takes one folder per Switch game. Loose files are linked into one (no copying, nothing moved);
+        // the links go when the temporary folder does.
+        var gameArg = nup
+        var linkedDir: URL?
+        if !input.files.isEmpty {
+            let dir = work.appendingPathComponent("input", isDirectory: true)
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            for f in input.files {
+                let dest = dir.appendingPathComponent(f.lastPathComponent)
+                if (try? fm.linkItem(at: f, to: dest)) == nil { try? fm.createSymbolicLink(at: dest, withDestinationURL: f) }
+            }
+            gameArg = dir
+            linkedDir = dir
+        }
+        let keys = input.system == .switch1 ? settings.keysURL(near: input.url) : nil
         // Marks the folder as RecompDock's, so leftovers can be cleaned up safely later.
         fm.createFile(atPath: work.appendingPathComponent(Self.marker).path, contents: Data(nup.path.utf8))
         try? fm.createDirectory(at: logsDir, withIntermediateDirectories: true)
@@ -209,21 +353,32 @@ final class Compiler: ObservableObject {
         let tool = settings.toolURL
         let toolIsGit = settings.toolIsGit
         let branch = settings.branch ?? "main"
-        let plainCommand = (settings.buildCommand ?? "")
-            .replacingOccurrences(of: "{nup}", with: Shell.quote(nup.path))
+        let template = settings.buildCommand ?? ""
+        var withKeys = template
+            .replacingOccurrences(of: "{nup}", with: Shell.quote(gameArg.path))
+            .replacingOccurrences(of: "{keys}", with: Shell.quote(keys?.path ?? ""))
             .replacingOccurrences(of: "{name}", with: Shell.quote(name))
             .replacingOccurrences(of: "{out}", with: Shell.quote(out.path))
             .replacingOccurrences(of: "{work}", with: Shell.quote(scratch.path))
             .replacingOccurrences(of: "{tool}", with: Shell.quote(tool?.path ?? ""))
         // nxnative stops when the Mac's Metal compiler isn't the one it was tested with. Building anyway is
         // what you'd choose almost every time, so RecompDock asks for it unless the command already does.
-        let usesNxnative = plainCommand.contains("build_ipa_from_nsp.py")
+        let usesNxnative = withKeys.contains("build_ipa_from_nsp.py")
+        // A Switch game also needs prod.keys; nxnative takes it as -k.
+        if usesNxnative, let keys, !template.contains("{keys}"), !Self.hasKeysArgument(template) {
+            withKeys = withKeys.replacingOccurrences(
+                of: #"build_ipa_from_nsp\.py(?=\s|$)"#,
+                with: NSRegularExpression.escapedTemplate(for: "build_ipa_from_nsp.py -k " + Shell.quote(keys.path)),
+                options: .regularExpression)
+        }
+        let plainCommand = withKeys
         let command = usesNxnative && !plainCommand.contains("--allow-other-metal")
             ? plainCommand.replacingOccurrences(of: #"build_ipa_from_nsp\.py(?=\s|$)"#,
                                                 with: "build_ipa_from_nsp.py --allow-other-metal",
                                                 options: .regularExpression)
             : plainCommand
         let gamesFolder = GameLibrary.shared.gamesFolder
+        let linked = linkedDir
 
         // A build can take a long time, so it runs on its own background thread.
         DispatchQueue.global(qos: .utility).async {
@@ -254,6 +409,8 @@ final class Compiler: ObservableObject {
             }
             let tested = tool.flatMap(Compiler.testedMetal)
             let otherMetal = usesNxnative && metal != nil && tested != nil && metal != tested
+            note("Game: \(input.system.label), from \(nup.path)" + (input.files.count > 1 ? " and \(input.files.count - 1) more file(s)" : ""))
+            if let keys { note("prod.keys: \(keys.path)") }
             if let metal { note("Metal compiler: \(metal)" + (tested.map { ", nxnative tested with \($0)" } ?? "")) }
 
             var head = toolIsGit ? tool.flatMap(Shell.gitHead) : nil
@@ -313,7 +470,8 @@ final class Compiler: ObservableObject {
             // Find the finished app and move it into the games folder. An older app with the same name
             // goes to the Trash (not deleted), so the new build takes its place and the old one can be put back.
             var installed: URL?
-            if status == 0, let app = Compiler.findApp(in: out) ?? Compiler.findApp(in: scratch) {
+            if status == 0, let app = Compiler.findApp(in: out) ?? Compiler.findApp(in: scratch)
+                ?? linked.flatMap(Compiler.findApp) {
                 var dest = gamesFolder.appendingPathComponent(app.lastPathComponent)
                 if FileManager.default.fileExists(atPath: dest.path) {
                     do {
@@ -388,6 +546,14 @@ final class Compiler: ObservableObject {
 
     nonisolated static func setPhase(_ p: String?) {
         DispatchQueue.main.async { MainActor.assumeIsolated { Compiler.shared.phase = p } }
+    }
+
+    /// Every .nup an input holds, checked as below. Switch files have no size in a header to check against.
+    nonisolated static func incompleteInput(_ input: BuildInput) -> String? {
+        guard input.system == .switch2 else { return nil }
+        if input.url.pathExtension.lowercased() == "nup" { return incompleteNup(input.url) }
+        let inner = (try? FileManager.default.contentsOfDirectory(at: input.url, includingPropertiesForKeys: nil)) ?? []
+        return inner.filter { $0.pathExtension.lowercased() == "nup" }.lazy.compactMap(incompleteNup).first
     }
 
     /// A .nup's header gives its full size (bytes 64–71 of the superblock). A file shorter than that was
@@ -487,7 +653,7 @@ final class Compiler: ObservableObject {
                 let items = Set(((try? fm.contentsOfDirectory(atPath: d.path)) ?? []).filter { $0 != ".DS_Store" })
                 let ours = items.contains(Compiler.marker)
                     || (d.lastPathComponent.range(of: #"-\d{8}-\d{6}$"#, options: .regularExpression) != nil
-                        && !items.isEmpty && items.isSubset(of: ["output", "work"]))
+                        && !items.isEmpty && items.isSubset(of: ["output", "work", "input"]))
                 if ours { try? fm.removeItem(at: d) }
             }
         }
@@ -503,7 +669,7 @@ final class Compiler: ObservableObject {
         try? fm.createDirectory(at: DockPaths.supportDir, withIntermediateDirectories: true)
         let starter = """
         {
-          "_help": "Fill in buildCommand with the command you use to build one game. RecompDock swaps in {nup}, {name}, {out} (put the .app here), {work} (temporary files) and {tool}. See recomp.example.json in the RecompDock repo.",
+          "_help": "Fill in buildCommand with the command you use to build one game. RecompDock swaps in {nup} (the game's .nup, or a folder of its Switch files), {name}, {out} (put the .app here), {work} (temporary files), {tool} and {keys} (prod.keys, found by itself for Switch games). See recomp.example.json in the RecompDock repo.",
           "gameFilesFolder": "~/Games/Game Files",
           "toolFolder": "",
           "buildCommand": "",
