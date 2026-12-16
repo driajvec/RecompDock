@@ -237,6 +237,8 @@ final class Compiler: ObservableObject {
     @Published private(set) var queue: [BuildInput] = []
     @Published private(set) var lastResult: String?
     @Published private(set) var lastLog: URL?
+    /// Why a game in the list can't build yet (an incomplete .nup), by input id.
+    @Published private(set) var incomplete: [String: String] = [:]
     @Published fileprivate(set) var phase: String?       // a setup step running before the build itself
 
     private var startedAt: Date?
@@ -247,6 +249,9 @@ final class Compiler: ObservableObject {
 
     func refresh() {
         inputs = BuildInput.find(in: RecompSettings.load().gameFilesURL)
+        var bad: [String: String] = [:]
+        for i in inputs { if let why = Self.incompleteInput(i) { bad[i.id] = why } }
+        incomplete = bad
     }
 
     /// The game a file or folder belongs to (a rebuild passes the path it was built from).
@@ -294,6 +299,7 @@ final class Compiler: ObservableObject {
         }
         if let problem {
             lastResult = problem
+            writeNote("\(input.name) can't be built yet.\n\n\(problem)\n\nNothing was built and nothing was changed.", name: input.name)
             notify("\(input.name) can't be built yet", problem)
             if current == nil, !queue.isEmpty { compile(queue.removeFirst()) }
             return
@@ -672,10 +678,9 @@ final class Compiler: ObservableObject {
                 let db = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
                 return da < db
             }
-        guard let log = lastLog.flatMap({ FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }) ?? newest else {
-            NSWorkspace.shared.open(logsDir)
-            return
-        }
+        guard let log = lastLog.flatMap({ FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }) ?? newest
+                ?? writeNote("No game has been built yet. Pick one under Compile Game, and its log shows here.", name: "RecompDock")
+        else { NSWorkspace.shared.open(logsDir); return }
         let console = URL(fileURLWithPath: "/System/Applications/Utilities/Console.app")
         if FileManager.default.fileExists(atPath: console.path) {
             NSWorkspace.shared.open([log], withApplicationAt: console, configuration: NSWorkspace.OpenConfiguration()) { _, error in
@@ -684,6 +689,17 @@ final class Compiler: ObservableObject {
         } else {
             NSWorkspace.shared.open(log)
         }
+    }
+
+    /// A short log for a build that stopped before it started, so Show Build Log always has text to show.
+    @discardableResult
+    private func writeNote(_ text: String, name: String) -> URL? {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: logsDir, withIntermediateDirectories: true)
+        let url = logsDir.appendingPathComponent("\(Self.safe(name))-\(Self.stamp()).log")
+        guard fm.createFile(atPath: url.path, contents: Data((text + "\n").utf8)) else { return nil }
+        lastLog = url
+        return url
     }
 
     private func writeStarterSettings() {

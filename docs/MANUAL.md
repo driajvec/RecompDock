@@ -116,7 +116,7 @@ Click the RecompDock icon in the menu bar for:
 | **🧪 Show** | **All**, **Switch 2** or **Switch**. The menu and the widget show only those games |
 | **Compile Game** | Pick a game to build: Switch 2 `.nup` files, and Switch `.nsp`/`.xci` files. **Refresh List** looks for new files |
 | **Check for Update** | Pick a game to see if a rebuild is worth it |
-| **Show Build Log** | Opens the log for the latest build |
+| **Show Build Log** | Opens the latest build's log in Console, including why a build couldn't start |
 | **Rescan** | Reads the games folder again (handy after editing `titles.json`) |
 | **Show Games Folder** | Opens your games folder in Finder |
 | **Choose Games Folder…** | Points RecompDock at a different folder |
@@ -173,7 +173,7 @@ Create `recomp.json` in your settings folder. (If you pick a game before this fi
 
 You shouldn't have to babysit a build. RecompDock handles these on its own:
 
-- **A half-copied .nup.** Before building, it checks the file's size against its header. If the copy is incomplete, it stops and tells you to copy it again, instead of wasting a long build.
+- **A half-copied .nup.** Before building, it checks the file's size against its header. If the copy is incomplete, **Compile Game** shows it as "incomplete, copy it again" and won't start it, instead of wasting a long build.
 - **Missing Metal Toolchain.** It downloads it (`xcodebuild -downloadComponent MetalToolchain`) and carries on.
 - **A newer Metal compiler than the tool was tested with.** It allows it (`--allow-other-metal` for nxnative) and lets you know small graphics glitches are possible.
 - **The tool isn't on a branch.** When updating the tool it switches to `updateBranch` first. If you've made your own edits to the tool, it leaves them alone.

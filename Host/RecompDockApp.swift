@@ -80,10 +80,10 @@ struct MenuContent: View {
                     let list = compiler.inputs.filter { $0.system == kind }
                     if kinds.count > 1 {
                         Section(kind.label) {
-                            ForEach(list) { input in Button(input.name) { compiler.compile(input) } }
+                            ForEach(list) { input in inputButton(input) }
                         }
                     } else {
-                        ForEach(list) { input in Button(input.name) { compiler.compile(input) } }
+                        ForEach(list) { input in inputButton(input) }
                     }
                 }
             }
@@ -170,6 +170,16 @@ struct MenuContent: View {
         Divider()
         Button("Quit RecompDock") { NSApp.terminate(nil) }
             .keyboardShortcut("q")
+    }
+
+    /// A game in Compile Game; an incomplete .nup is shown but can't be picked, with what to do.
+    @ViewBuilder
+    private func inputButton(_ input: BuildInput) -> some View {
+        if compiler.incomplete[input.id] != nil {
+            Button("\(input.name) (incomplete, copy it again)") {}.disabled(true)
+        } else {
+            Button(input.name) { compiler.compile(input) }
+        }
     }
 
     private func chooseFolder() {
