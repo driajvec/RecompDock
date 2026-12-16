@@ -21,7 +21,8 @@ enum LaunchBox {
     ]
 
     /// Numbers set in the menu, by game ID. Win over the list above.
-    static var chosenURL: URL { ArtFetcher.artDir.appendingPathComponent("launchbox-pages.json") }
+    static var artDir: URL { DockPaths.supportDir.appendingPathComponent("found-art", isDirectory: true) }
+    static var chosenURL: URL { artDir.appendingPathComponent("launchbox-pages.json") }
 
     static func chosen() -> [String: Int] {
         guard let data = try? Data(contentsOf: chosenURL),
@@ -32,7 +33,7 @@ enum LaunchBox {
     static func setChosen(_ id: String, _ number: Int?) {
         var d = chosen()
         d[id] = number
-        try? FileManager.default.createDirectory(at: ArtFetcher.artDir, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: artDir, withIntermediateDirectories: true)
         if let data = try? JSONEncoder().encode(d) { try? data.write(to: chosenURL, options: .atomic) }
     }
 

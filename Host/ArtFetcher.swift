@@ -26,7 +26,7 @@ struct ArtEntry: Codable {
 final class ArtFetcher: ObservableObject {
     static let shared = ArtFetcher()
 
-    static var artDir: URL { DockPaths.supportDir.appendingPathComponent("found-art", isDirectory: true) }
+    nonisolated static var artDir: URL { DockPaths.supportDir.appendingPathComponent("found-art", isDirectory: true) }
     private static var indexURL: URL { artDir.appendingPathComponent("index.json") }
     fileprivate static let retryMissingAfter: TimeInterval = 6 * 3600
     private static let retryErrorAfter: TimeInterval = 10 * 60
