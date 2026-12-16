@@ -352,6 +352,9 @@ struct DockWidgetView: View {
             // Text runs from the cover to just short of where the character art can start (half width).
             let textWidth = w * 0.5 - (14 + coverWidth + 14) - 8
             let header = Text("RECOMPDOCK").font(.system(size: 10, weight: .heavy))
+            // As many icons as fit between the arrows (6 on a MacBook's extra-large widget):
+            // row starts at 14 + 30, the right arrow takes the last 36, the selected icon grows by 6.
+            let fits = max(1, Int((w - 44 - 36 - 6 + 14) / (iconSize + 14)))
 
             ZStack(alignment: .topLeading) {
                 // Carousel: the first slot (just right of the left arrow) is always the selected game.
@@ -359,7 +362,7 @@ struct DockWidgetView: View {
                     HStack(spacing: 8) { badge; countLabel }
                         .frame(height: headerHeight)
                     HStack(spacing: 0) {
-                        iconRow(size: iconSize, window: min(entry.games.count, 5), spacing: 14)
+                        iconRow(size: iconSize, window: min(entry.games.count, fits), spacing: 14)
                         Spacer(minLength: 0)
                     }
                     .padding(.leading, entry.games.count > 1 ? 30 : 0)
