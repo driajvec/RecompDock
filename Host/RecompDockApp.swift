@@ -104,14 +104,14 @@ struct MenuContent: View {
                                                            set: { library.widgetRotates = $0 }))
         }
         // Hidden: hold Option while opening the menu (or set the showArtworkMenu default) to switch a
-        // game back to its own titles.json art and keep it there.
+        // game with its own titles.json art over to the art found online.
         if (NSEvent.modifierFlags.contains(.option) || UserDefaults.standard.bool(forKey: "showArtworkMenu")),
            !library.gamesWithCustomArt.isEmpty {
-            Menu("Keep My Custom Art") {
+            Menu("Use Found Art Instead") {
                 ForEach(library.games.filter { library.gamesWithCustomArt.contains($0.id) }) { game in
                     Toggle(game.title, isOn: Binding(
-                        get: { ArtFetcher.shared.keepsCustomArt(game.id) },
-                        set: { ArtFetcher.shared.setKeepCustomArt(game.id, $0) }))
+                        get: { ArtFetcher.shared.prefersFoundArt(game.id) },
+                        set: { ArtFetcher.shared.setPrefersFoundArt(game.id, $0) }))
                 }
             }
         }

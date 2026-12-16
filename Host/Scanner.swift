@@ -103,11 +103,11 @@ final class GameLibrary: ObservableObject {
                 return fm.fileExists(atPath: r) ? r : nil
             }
 
-            // Art found online is used by default. Custom art from titles.json is the fallback, or
-            // the only art for a game set to keep it (hidden Option-menu toggle, or "keepArt" in titles.json).
+            // Your own art from titles.json comes first; art found online fills in whatever is missing.
+            // A game can be switched to found art from the hidden Option menu ("keepArt": true overrides that).
             let lookupName = override?.title ?? displayName
             let art = ArtFetcher.shared.entry(for: bundleID, name: lookupName)
-            let keepCustom = override?.keepArt == true || ArtFetcher.shared.keepsCustomArt(bundleID)
+            let keepCustom = override?.keepArt == true || !ArtFetcher.shared.prefersFoundArt(bundleID)
             wantArt.append((bundleID, lookupName))
             let fetched = (box: ArtFetcher.shared.path(art?.box), hero: ArtFetcher.shared.path(art?.hero),
                            background: ArtFetcher.shared.path(art?.background))
@@ -123,14 +123,16 @@ final class GameLibrary: ObservableObject {
             else if art != nil { artSource = "No art found online" }
             else { artSource = "Art not looked up yet" }
 
-            let iconPath = own.icon ?? exportIcon(for: url, id: bundleID)
+            let boxPath = useOwn ? (own.box ?? fetched.box) : (fetched.box ?? own.box)
+            // The carousel shows each game's box art; the app's own icon only when there's no box art.
+            let iconPath = own.icon ?? boxPath ?? exportIcon(for: url, id: bundleID)
             let version = info["CFBundleShortVersionString"] as? String
             found.append(DockGame(
                 id: bundleID,
                 title: override?.title ?? displayName,
                 appPath: url.path,
                 iconPath: iconPath,
-                boxPath: useOwn ? (own.box ?? fetched.box) : (fetched.box ?? own.box),
+                boxPath: boxPath,
                 heroPath: useOwn ? (own.hero ?? fetched.hero) : (fetched.hero ?? own.hero),
                 backgroundPath: useOwn ? (own.background ?? fetched.background) : (fetched.background ?? own.background),
                 meta: override?.meta ?? art?.meta ?? (version.map { "VERSION \($0)" } ?? ""),

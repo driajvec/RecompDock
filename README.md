@@ -47,10 +47,9 @@ Images are saved in the `found-art` folder inside the settings folder (apart fro
 
 You can see the lookup as it happens: the menu shows "Looking up art for …" and then what was found and what wasn't, each game in the menu has a second line saying where its art came from (SteamGridDB, Steam, Wikipedia, Your art, or No art found online), and the widget shows "Finding art…" on a game while it's being looked up.
 
-Found art is used even for games that have their own art in `titles.json`; your text (title, meta, description) still wins. Your own art files are never changed. To go back to your own art for a game and keep it:
+Your own art in `titles.json` comes first. Found art fills in only what's missing (a game with no art of its own, or a missing background or logo). Each game's box art is also its icon in the widget's carousel. To show the found art for a game that has its own:
 
-- hold **Option** while clicking the menu bar icon and tick the game under **Keep My Custom Art**, or
-- add `"keepArt": true` to the game's entry in `titles.json`.
+- hold **Option** while clicking the menu bar icon and tick the game under **Use Found Art Instead**. `"keepArt": true` in `titles.json` always keeps your art.
 
 If the Option menu doesn't appear, `defaults write io.github.driajvec.recompdock showArtworkMenu -bool YES` shows it all the time.
 
@@ -67,7 +66,7 @@ If you'd rather pick the art yourself, or a game isn't found, create `~/Library/
 - `match`: bits of the bundle id, file name or app name to match (case doesn't matter)
 - `title`, `meta`, `desc`: text shown in the widget
 - `icon`, `box`, `hero`, `background`: image paths, relative to that folder (for example `art/mygame-hero.png`), or absolute
-- `keepArt`: `true` to always show this art instead of art found online
+- `keepArt`: `true` to always show this art, even if the game is ticked under Use Found Art Instead
 - `app`: an extra app to show even though it lives outside the games folder
 
 Then choose **Rescan** from the menu. Artwork stays on your Mac; nothing in this repo ships any.

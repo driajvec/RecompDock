@@ -29,7 +29,7 @@ final class ArtFetcher: ObservableObject {
     private static let retryMissingAfter: TimeInterval = 6 * 3600
     private static let retryErrorAfter: TimeInterval = 10 * 60
 
-    private static var keepURL: URL { artDir.appendingPathComponent("keep-custom.json") }
+    private static var keepURL: URL { artDir.appendingPathComponent("use-found-art.json") }
 
     private var index: [String: ArtEntry] = [:]
     private var keepCustom: Set<String>?
@@ -51,11 +51,11 @@ final class ArtFetcher: ObservableObject {
         return source.split(separator: "+").map { names[String($0)] ?? String($0) }.joined(separator: " + ")
     }
 
-    // MARK: Keeping custom art (hidden: Option-click the menu bar icon)
+    // MARK: Using found art over your own (hidden: Option-click the menu bar icon)
 
-    func keepsCustomArt(_ id: String) -> Bool { keepSet().contains(id) }
+    func prefersFoundArt(_ id: String) -> Bool { keepSet().contains(id) }
 
-    func setKeepCustomArt(_ id: String, _ keep: Bool) {
+    func setPrefersFoundArt(_ id: String, _ keep: Bool) {
         var s = keepSet()
         if keep { s.insert(id) } else { s.remove(id) }
         keepCustom = s
