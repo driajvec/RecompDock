@@ -10,6 +10,15 @@ private let selectedIDKey = "selectedGameID"
 private let lastTapKey = "lastTapAt"
 /// After an arrow or icon tap, the widget holds still this long before rotating again.
 private let holdAfterTap: TimeInterval = 60
+/// Where the rotation is: the game shown before the next step, when that step comes, and the tap and
+/// speed it was worked out from (so a refresh continues the rotation instead of restarting it).
+private let rotationBaseKey = "rotationBaseID"
+private let rotationStepKey = "rotationNextStepAt"
+private let rotationTapKey = "rotationTapAt"
+private let rotationEveryKey = "rotationEvery"
+/// Rotation steps per timeline: few right after a tap so the tap shows fast, more otherwise.
+private let stepsAfterTap = 3
+private let stepsPerTimeline = 20
 
 /// The games for the menu's Show choice (All, Switch 2 or Switch).
 private func loadGames() -> [DockGame] {
@@ -116,8 +125,7 @@ struct DockProvider: TimelineProvider {
         DockEntry(date: Date(), games: [], selectedIndex: 0)
     }
 
-    private func current() -> DockEntry {
-        let catalog = DockCatalogStore.load()
+    private func current(_ catalog: DockCatalog?) -> DockEntry {
         let games = catalog?.shownGames ?? []
         let systems = catalog?.systems ?? []
         let shown = catalog?.effectiveShow
@@ -128,34 +136,66 @@ struct DockProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (DockEntry) -> Void) {
-        completion(current())
+        completion(current(DockCatalogStore.load()))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<DockEntry>) -> Void) {
         // Remember the size macOS gives each family (handy when tuning the layout).
-        UserDefaults.standard.set("\(Int(context.displaySize.width))x\(Int(context.displaySize.height))",
-                                  forKey: "displaySize.\(context.family)")
-        let now = current()
+        let defaults = UserDefaults.standard
+        defaults.set("\(Int(context.displaySize.width))x\(Int(context.displaySize.height))",
+                     forKey: "displaySize.\(context.family)")
+        let catalog = DockCatalogStore.load()
+        let now = current(catalog)
         // Rotation: step through the games on a timer, starting from the one picked last.
         // Turned off from the menu ("Rotate Games in Widget"), which writes 0.
         // A tap on an arrow or icon holds the widget on that game for a while, so taps never fight it.
-        let every = max(DockCatalogStore.load()?.rotateSeconds ?? 30, 0)
-        if every > 0, now.games.count > 1 {
-            let lastTap = Date(timeIntervalSince1970: UserDefaults.standard.double(forKey: lastTapKey))
-            let firstStep = max(now.date.addingTimeInterval(every), lastTap.addingTimeInterval(holdAfterTap))
-            var entries = [now]
-            for k in 1...20 {
-                entries.append(DockEntry(date: firstStep.addingTimeInterval(Double(k - 1) * every), games: now.games,
-                                         selectedIndex: (now.selectedIndex + k) % now.games.count,
-                                         checkingID: now.checkingID, systemLabel: now.systemLabel,
-                                         canSwitchSystem: now.canSwitchSystem, shownSystem: now.shownSystem))
-            }
-            // Ask again shortly after the last step, starting from the game picked last.
-            completion(Timeline(entries: entries, policy: .atEnd))
-        } else {
+        let every = max(catalog?.rotateSeconds ?? 30, 0)
+        let n = now.games.count
+        guard every > 0, n > 1 else {
             // The host app reloads timelines whenever the games folder changes; hourly refresh is a safety net.
             completion(Timeline(entries: [now], policy: .after(Date().addingTimeInterval(3600))))
+            return
         }
+        let tapAt = defaults.double(forKey: lastTapKey)
+        let lastTap = Date(timeIntervalSince1970: tapAt)
+        var start = now.selectedIndex
+        var firstStep = max(now.date.addingTimeInterval(every), lastTap.addingTimeInterval(holdAfterTap))
+        // Carry on with the rotation already under way (same tap, same speed), so a refresh keeps its
+        // place and its timing instead of starting over from the tapped game.
+        let savedStep = Date(timeIntervalSince1970: defaults.double(forKey: rotationStepKey))
+        if defaults.double(forKey: rotationTapKey) == tapAt,
+           defaults.double(forKey: rotationEveryKey) == every,
+           let baseID = defaults.string(forKey: rotationBaseKey),
+           let base = now.games.firstIndex(where: { $0.id == baseID }) {
+            if now.date >= savedStep {
+                let done = Int(now.date.timeIntervalSince(savedStep) / every) + 1
+                start = base + done
+                firstStep = savedStep.addingTimeInterval(Double(done) * every)
+            } else {
+                start = base
+                firstStep = savedStep
+            }
+        }
+        start %= n
+        defaults.set(now.games[start].id, forKey: rotationBaseKey)
+        defaults.set(firstStep.timeIntervalSince1970, forKey: rotationStepKey)
+        defaults.set(tapAt, forKey: rotationTapKey)
+        defaults.set(every, forKey: rotationEveryKey)
+        // Right after a tap, WidgetKit draws every entry of the new timeline before the tap shows, so a
+        // short timeline makes the tap quick. Taps are rare, so the extra refreshes this asks for are few.
+        let justTapped = abs(now.date.timeIntervalSince(lastTap)) < 10
+        let steps = justTapped ? stepsAfterTap : stepsPerTimeline
+        var entries = [DockEntry(date: now.date, games: now.games, selectedIndex: start,
+                                 checkingID: now.checkingID, systemLabel: now.systemLabel,
+                                 canSwitchSystem: now.canSwitchSystem, shownSystem: now.shownSystem)]
+        for k in 1...steps {
+            entries.append(DockEntry(date: firstStep.addingTimeInterval(Double(k - 1) * every), games: now.games,
+                                     selectedIndex: (start + k) % n,
+                                     checkingID: now.checkingID, systemLabel: now.systemLabel,
+                                     canSwitchSystem: now.canSwitchSystem, shownSystem: now.shownSystem))
+        }
+        // Ask again after the last step; the next timeline picks up where this one ends.
+        completion(Timeline(entries: entries, policy: .atEnd))
     }
 }
 
