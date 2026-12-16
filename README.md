@@ -2,7 +2,9 @@
 
 I wanted a simple way to launch the games I already had on my Mac without digging through folders. RecompDock is a desktop widget plus a small menu bar app that does just that.
 
-It doesn't include or download any games. It launches apps that are already on your Mac and, on this branch, can run your own recomp tool to build one from a .nup you own.
+It doesn't include or download any games. It launches apps that are already on your Mac and can run your own recomp tool to build one from a .nup you own.
+
+📖 **New here? Read the [RecompDock User Manual](docs/MANUAL.md)** for setup, building games, updates and troubleshooting, step by step.
 
 ## How it works
 
