@@ -1,0 +1,42 @@
+name: Release build
+# Builds the app when a GitHub release is published and attaches a zip to it.
+# The app is signed ad hoc (no Apple developer account), so it isn't notarized.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to build and attach to (for example v1.1)
+        required: true
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-15
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Build (ad hoc signed)
+        run: |
+          version="${TAG#v}"
+          swift scripts/make-icon.swift /tmp/AppIcon.iconset
+          iconutil -c icns /tmp/AppIcon.iconset -o Host/AppIcon.icns
+          xcodegen generate --quiet
+          xcodebuild -project RecompDock.xcodeproj -scheme RecompDock -configuration Release \
+            -derivedDataPath build build \
+            MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" | tail -40
+          app=build/Build/Products/Release/RecompDock.app
+          test -d "$app"
+          codesign --verify --deep --verbose=2 "$app"
+      - name: Zip and attach to the release
+        run: |
+          zip="RecompDock-${TAG}.zip"
+          ditto -c -k --keepParent build/Build/Products/Release/RecompDock.app "$zip"
+          gh release upload "$TAG" "$zip" --clobber --repo "$GITHUB_REPOSITORY"

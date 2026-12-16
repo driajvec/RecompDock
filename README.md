@@ -2,7 +2,9 @@
 
 I wanted a simple way to launch the games I already had on my Mac without digging through folders. RecompDock is a desktop widget plus a small menu bar app that does just that.
 
-It doesn't include or download any games. It launches apps that are already on your Mac and, on this branch, can run your own recomp tool to build one from a .nup you own.
+It doesn't include or download any games. It launches apps that are already on your Mac and can run your own recomp tool to build one from a .nup you own.
+
+📖 **New here? Read the [RecompDock User Manual](docs/MANUAL.md)** for setup, building games, updates and troubleshooting, step by step.
 
 ## How it works
 
@@ -28,7 +30,17 @@ That builds the app, puts it in `/Applications`, and starts it. Then right-click
 
 ### Download a release
 
-Not yet. A ready-made download needs to be signed and notarized by Apple so macOS will open it without warnings, and I haven't set that up. Until then, building it yourself (above) is the way in.
+Each [release](https://github.com/driajvec/RecompDock/releases) has a ready-made `RecompDock-<version>.zip`. It needs macOS 15 or later and nothing else.
+
+The download is signed ad hoc, not notarized by Apple (that needs a paid developer account), so macOS blocks it the first time:
+
+1. Unzip it and drag `RecompDock.app` into `/Applications`.
+2. Open it. When macOS says it can't verify the app, click **Done**.
+3. Open **System Settings > Privacy & Security**, scroll down and click **Open Anyway** next to RecompDock, then confirm.
+
+Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/RecompDock.app`, then open it.
+
+Then add the widget as above. To update, replace the app with the newer download.
 
 ### First run
 

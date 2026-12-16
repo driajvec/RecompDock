@@ -1,0 +1,6 @@
+theme: jekyll-theme-cayman
+title: RecompDock
+description: Your Mac games, one click away.
+markdown: kramdown
+kramdown:
+  parse_block_html: true
