@@ -305,7 +305,7 @@ final class Compiler: ObservableObject {
             return
         }
         if current == nil {
-            start(input, settings: settings, updateToolFirst: updateToolFirst)
+            makeRoomThenStart(input, settings: settings, updateToolFirst: updateToolFirst)
         } else if !queue.contains(input) {
             queue.append(input)
         }
@@ -321,7 +321,49 @@ final class Compiler: ObservableObject {
         !cmd.contains("{keys}") && cmd.range(of: #"(^|\s)(-k|--keys)(\s|=)"#, options: .regularExpression) != nil
     }
 
-    private func start(_ input: BuildInput, settings: RecompSettings, updateToolFirst: Bool) {
+    /// Checks there's room for the build first (nxnative needs about twice the game's size plus 10 GB).
+    /// When there isn't, it clears build leftovers that are safe to lose, and only if that's still not
+    /// enough does it stop, saying how much to free, before anything is written.
+    private func makeRoomThenStart(_ input: BuildInput, settings: RecompSettings, updateToolFirst: Bool) {
+        let need = DiskSpace.needed(for: input)
+        let volume = settings.buildURL
+        guard let free = DiskSpace.free(at: volume), free < need else {
+            start(input, settings: settings, updateToolFirst: updateToolFirst)
+            return
+        }
+        current = input.name
+        phase = "making room on the disk"
+        let gameFiles = settings.gameFilesURL
+        let gameRunning = NSWorkspace.shared.runningApplications.contains {
+            $0.bundleIdentifier?.lowercased().hasPrefix("org.nxnative.") == true
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let cleared = DiskSpace.clearLeftovers(buildRoot: volume, gameFiles: gameFiles, gameRunning: gameRunning)
+            let now = DiskSpace.free(at: volume) ?? free
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    let c = Compiler.shared
+                    c.current = nil
+                    c.phase = nil
+                    if now >= need {
+                        c.start(input, settings: settings, updateToolFirst: updateToolFirst,
+                                notes: cleared.isEmpty ? [] : ["Made room first: " + cleared.joined(separator: "; ")])
+                        return
+                    }
+                    let gb = DiskSpace.gb
+                    let problem = "\(input.name) needs about \(gb(need)) GB free to build, and your Mac has \(gb(now)) GB. "
+                        + "Free up about \(gb(need - now)) GB, then pick it again."
+                        + (cleared.isEmpty ? "" : " (RecompDock already cleared \(cleared.joined(separator: "; ")).)")
+                    c.lastResult = problem
+                    c.writeNote("\(input.name) can't be built yet.\n\n\(problem)\n\nNothing was built and nothing was changed.", name: input.name)
+                    c.notify("Not enough disk space for \(input.name)", problem)
+                    if !c.queue.isEmpty { c.compile(c.queue.removeFirst()) }
+                }
+            }
+        }
+    }
+
+    private func start(_ input: BuildInput, settings: RecompSettings, updateToolFirst: Bool, notes startNotes: [String] = []) {
         let fm = FileManager.default
         let name = input.name
         let nup = input.url
@@ -392,7 +434,8 @@ final class Compiler: ObservableObject {
         DispatchQueue.global(qos: .utility).async {
             let log = try? FileHandle(forWritingTo: logURL)
             func note(_ s: String) { log?.write(Data("[RecompDock] \(s)\n".utf8)) }
-            var notes: [String] = []
+            var notes: [String] = startNotes
+            for n in startNotes { note(n) }
 
             if updateToolFirst, toolIsGit, let tool {
                 Compiler.setPhase("updating the recomp tool")
@@ -460,7 +503,9 @@ final class Compiler: ObservableObject {
 
             // The recomp tool itself may be what failed (an older copy missing a fix or a game's profile).
             // If a newer version is out, update to it and build once more.
-            if status != 0, !updateToolFirst, toolIsGit, let tool {
+            if status != 0, Compiler.ranOutOfSpace(logURL) {
+                note("The Mac ran out of disk space; no point updating the recomp tool or building again.")
+            } else if status != 0, !updateToolFirst, toolIsGit, let tool {
                 Compiler.setPhase("updating the recomp tool")
                 note("The build failed; updating the recomp tool to origin/\(branch) and building again.")
                 if Compiler.updateTool(tool, branch: branch, log: log) == .updated,
@@ -618,8 +663,16 @@ final class Compiler: ObservableObject {
     }
 
     /// One plain line on why a build failed, when the log makes it clear.
+    nonisolated static func ranOutOfSpace(_ url: URL) -> Bool {
+        let t = logTail(url)
+        return t.contains("No space left on device") || t.contains("Errno 28") || t.contains("ENOSPC")
+    }
+
     nonisolated static func failureReason(_ url: URL) -> String? {
         let t = logTail(url)
+        if ranOutOfSpace(url) {
+            return "Your Mac ran out of disk space during the build. RecompDock removed the build's temporary files; free up some space and pick the game again (it checks how much it needs before starting)."
+        }
         if t.contains("MetalToolchain") || t.contains("missing Metal Toolchain") {
             return "The Metal Toolchain couldn't be downloaded; check the internet connection and try again."
         }
@@ -746,5 +799,100 @@ final class Compiler: ObservableObject {
         let f = DateFormatter()
         f.dateFormat = "yyyyMMdd-HHmmss"
         return f.string(from: Date())
+    }
+}
+
+// MARK: - Disk space
+
+/// Room for a build, and the leftovers that are safe to clear when there isn't enough.
+enum DiskSpace {
+    static let gigabyte: Int64 = 1_000_000_000
+
+    static func gb(_ n: Int64) -> String { String(format: "%.0f", max(1, (Double(n) / Double(gigabyte)).rounded(.up))) }
+
+    /// nxnative's own guide: about twice the game's size plus 10 GB (unpacked game files, shaders and the app).
+    static func needed(for input: BuildInput) -> Int64 {
+        let files = input.files.isEmpty ? [input.url] : input.files
+        return 2 * files.reduce(0) { $0 + size(of: $1) } + 10 * gigabyte
+    }
+
+    static func size(of url: URL) -> Int64 {
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .totalFileAllocatedSizeKey, .fileSizeKey]
+        guard let v = try? url.resourceValues(forKeys: keys) else { return 0 }
+        if v.isDirectory != true { return Int64(v.fileSize ?? v.totalFileAllocatedSize ?? 0) }
+        var total: Int64 = 0
+        let e = FileManager.default.enumerator(at: url, includingPropertiesForKeys: Array(keys), options: [], errorHandler: nil)
+        while let f = e?.nextObject() as? URL {
+            if let r = try? f.resourceValues(forKeys: keys), r.isDirectory != true {
+                total += Int64(r.totalFileAllocatedSize ?? r.fileSize ?? 0)
+            }
+        }
+        return total
+    }
+
+    /// Free space for a build on the volume of a folder (or its nearest existing parent).
+    static func free(at url: URL) -> Int64? {
+        var u = url
+        while !FileManager.default.fileExists(atPath: u.path), u.path != "/" { u.deleteLastPathComponent() }
+        guard let v = try? u.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
+        else { return nil }
+        return v.volumeAvailableCapacityForImportantUsage ?? v.volumeAvailableCapacity.map(Int64.init)
+    }
+
+    /// Clears what only a build ever reads, all of it made again when needed:
+    /// - RecompDock's own temporary build folders left by a crash or a restart,
+    /// - nxnative work folders (`<title ID>_build`, unpacked game files and shader caches) beside the game files,
+    /// - Metal's working folders that older nxnative games leave in the cache folder (`gpuarchiver-*`),
+    ///   only those more than a day old and only while no nxnative game is running.
+    /// Game files, games, saves and art are never touched. Returns what was cleared, for the log.
+    static func clearLeftovers(buildRoot: URL, gameFiles: URL, gameRunning: Bool) -> [String] {
+        let fm = FileManager.default
+        var cleared: [String] = []
+        func remove(_ items: [URL], label: String) {
+            var freed: Int64 = 0
+            for i in items {
+                let s = size(of: i)
+                if (try? fm.removeItem(at: i)) != nil { freed += s }
+            }
+            if freed > 0 { cleared.append("\(gb(freed)) GB of \(label)") }
+        }
+
+        let builds = ((try? fm.contentsOfDirectory(at: buildRoot, includingPropertiesForKeys: nil)) ?? []).filter { d in
+            let items = Set(((try? fm.contentsOfDirectory(atPath: d.path)) ?? []).filter { $0 != ".DS_Store" })
+            return items.contains(Compiler.marker)
+                || (d.lastPathComponent.range(of: #"-\d{8}-\d{6}$"#, options: .regularExpression) != nil
+                    && !items.isEmpty && items.isSubset(of: ["output", "work", "input"]))
+        }
+        remove(builds, label: "old RecompDock build folders")
+
+        var nxWork: [URL] = []
+        for root in [gameFiles] + ((try? fm.contentsOfDirectory(at: gameFiles, includingPropertiesForKeys: nil)) ?? []) {
+            for d in (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+            where d.lastPathComponent.range(of: #"^[0-9A-Fa-f]{16}_build$"#, options: .regularExpression) != nil {
+                nxWork.append(d)
+            }
+        }
+        remove(nxWork, label: "old nxnative work folders")
+
+        if !gameRunning {
+            var buf = [CChar](repeating: 0, count: Int(PATH_MAX))
+            if confstr(_CS_DARWIN_USER_CACHE_DIR, &buf, buf.count) > 0 {
+                let cache = URL(fileURLWithPath: String(cString: buf))
+                let dayAgo = Date().addingTimeInterval(-86_400)
+                var old: [URL] = []
+                let owners = ((try? fm.contentsOfDirectory(at: cache, includingPropertiesForKeys: nil)) ?? [])
+                    .filter { $0.lastPathComponent.lowercased().hasPrefix("org.nxnative.") }
+                for owner in owners {
+                    let archiver = owner.appendingPathComponent("com.apple.gpuarchiver")
+                    for d in (try? fm.contentsOfDirectory(at: archiver, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+                    where d.lastPathComponent.hasPrefix("gpuarchiver-") {
+                        let m = (try? d.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantFuture
+                        if m < dayAgo { old.append(d) }
+                    }
+                }
+                remove(old, label: "old Metal working folders from games")
+            }
+        }
+        return cleared
     }
 }

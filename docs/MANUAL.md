@@ -174,10 +174,11 @@ Create `recomp.json` in your settings folder. (If you pick a game before this fi
 You shouldn't have to babysit a build. RecompDock handles these on its own:
 
 - **A half-copied .nup.** Before building, it checks the file's size against its header. If the copy is incomplete, **Compile Game** shows it as "incomplete, copy it again" and won't start it, instead of wasting a long build.
+- **Not enough disk space.** A build needs about twice the game's size plus 10 GB free. Before starting, RecompDock checks. If there isn't enough, it first clears leftovers only a build uses (old temporary build folders, old nxnative `<title ID>_build` work folders beside your game files, and Metal's old working folders from games). If that's still not enough, it tells you how many GB to free and doesn't start. If a disk still fills up mid-build, it says so plainly and doesn't retry.
 - **Missing Metal Toolchain.** It downloads it (`xcodebuild -downloadComponent MetalToolchain`) and carries on.
 - **A newer Metal compiler than the tool was tested with.** It allows it (`--allow-other-metal` for nxnative) and lets you know small graphics glitches are possible.
 - **The tool isn't on a branch.** When updating the tool it switches to `updateBranch` first. If you've made your own edits to the tool, it leaves them alone.
-- **An out-of-date tool.** If a build fails and a newer tool is out, it updates the tool and tries once more.
+- **An out-of-date tool.** If a build fails (for a reason other than disk space) and a newer tool is out, it updates the tool and tries once more.
 
 Build logs live in `~/Library/Logs/RecompDock`.
 
