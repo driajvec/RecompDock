@@ -661,8 +661,29 @@ final class Compiler: ObservableObject {
         }
     }
 
+    /// Opens the latest build's log in Console, which follows it as the build writes, even after
+    /// RecompDock was restarted (then the newest log in the logs folder). Finder only when there's no log yet.
     func showLog() {
-        if let lastLog { NSWorkspace.shared.open(lastLog) } else { NSWorkspace.shared.open(logsDir) }
+        let newest = ((try? FileManager.default.contentsOfDirectory(at: logsDir, includingPropertiesForKeys: [.contentModificationDateKey],
+                                                                   options: [.skipsHiddenFiles])) ?? [])
+            .filter { $0.pathExtension == "log" }
+            .max { a, b in
+                let da = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                let db = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                return da < db
+            }
+        guard let log = lastLog.flatMap({ FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }) ?? newest else {
+            NSWorkspace.shared.open(logsDir)
+            return
+        }
+        let console = URL(fileURLWithPath: "/System/Applications/Utilities/Console.app")
+        if FileManager.default.fileExists(atPath: console.path) {
+            NSWorkspace.shared.open([log], withApplicationAt: console, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+                if error != nil { DispatchQueue.main.async { NSWorkspace.shared.open(log) } }
+            }
+        } else {
+            NSWorkspace.shared.open(log)
+        }
     }
 
     private func writeStarterSettings() {
