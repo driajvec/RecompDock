@@ -9,7 +9,7 @@ import ImageIO
 private let selectedIDKey = "selectedGameID"
 private let lastTapKey = "lastTapAt"
 /// After an arrow or icon tap, the widget holds still this long before rotating again.
-private let holdAfterTap: TimeInterval = 120
+private let holdAfterTap: TimeInterval = 60
 
 private func loadGames() -> [DockGame] {
     DockCatalogStore.load()?.games ?? []
