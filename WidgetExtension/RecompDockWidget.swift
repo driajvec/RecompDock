@@ -120,8 +120,20 @@ struct DockProvider: TimelineProvider {
         // Remember the size macOS gives each family (handy when tuning the layout).
         UserDefaults.standard.set("\(Int(context.displaySize.width))x\(Int(context.displaySize.height))",
                                   forKey: "displaySize.\(context.family)")
-        // The host app reloads timelines whenever the games folder changes; hourly refresh is a safety net.
-        completion(Timeline(entries: [current()], policy: .after(Date().addingTimeInterval(3600))))
+        let now = current()
+        // Rotation: step through the games on a timer, starting from the one picked last.
+        // Turned off from the menu ("Rotate Games in Widget"), which writes 0.
+        let every = DockCatalogStore.load()?.rotateSeconds ?? 12
+        if every > 0, now.games.count > 1 {
+            let entries = (0..<40).map { k in
+                DockEntry(date: now.date.addingTimeInterval(Double(k) * every), games: now.games,
+                          selectedIndex: (now.selectedIndex + k) % now.games.count, checkingID: now.checkingID)
+            }
+            completion(Timeline(entries: entries, policy: .atEnd))
+        } else {
+            // The host app reloads timelines whenever the games folder changes; hourly refresh is a safety net.
+            completion(Timeline(entries: [now], policy: .after(Date().addingTimeInterval(3600))))
+        }
     }
 }
 
@@ -179,6 +191,7 @@ struct DockWidgetView: View {
                 LinearGradient(colors: [.black.opacity(0.35), .black.opacity(0.7)],
                                startPoint: .top, endPoint: .bottom)
             }
+            .allowsHitTesting(false)
         } else {
             Color.clear
         }
@@ -209,7 +222,8 @@ struct DockWidgetView: View {
     }
 
     private func arrow(_ delta: Int) -> some View {
-        Button(intent: CycleGameIntent(delta: delta)) {
+        // Steps from the game on screen (the widget may have rotated since the last tap).
+        Button(intent: SelectGameIntent(index: entry.selectedIndex + delta)) {
             Image(systemName: delta < 0 ? "chevron.left" : "chevron.right")
                 .font(.system(size: 12, weight: .bold))
                 .frame(width: 26, height: 26)
@@ -313,11 +327,13 @@ struct DockWidgetView: View {
                         .frame(maxWidth: w * 0.5, maxHeight: h)
                         .shadow(color: .black.opacity(0.45), radius: 12, y: 4)
                         .position(x: w * 0.75, y: h / 2)
+                        .allowsHitTesting(false)   // never cover the carousel's buttons
                 } else if let icon = game.icon() {
                     ArtImage(image: icon, mode: .fit)
                         .frame(width: 160, height: 160)
                         .clipShape(RoundedRectangle(cornerRadius: 36, style: .continuous))
                         .position(x: w * 0.75, y: h / 2)
+                        .allowsHitTesting(false)
                 }
 
                 // Arrows at the far edges, lined up with the carousel (same spacing, header hidden).
@@ -341,6 +357,7 @@ struct DockWidgetView: View {
                         Spacer(minLength: 0)
                         Text(game.title).font(.system(size: 18, weight: .bold))
                             .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                        if game.findingArt == true { findingArt }
                         Text(game.meta).font(.system(size: 10, weight: .bold)).tracking(0.5)
                             .foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
                         Text(game.desc).font(.system(size: 12)).foregroundStyle(.primary.opacity(0.88))
@@ -366,7 +383,8 @@ struct DockWidgetView: View {
                             ArtImage(image: game.icon())
                                 .frame(width: 96, height: 96)
                                 .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                            Text(game.title).font(.system(size: 11, weight: .semibold))
+                            Text(game.findingArt == true ? "Finding art…" : game.title)
+                                .font(.system(size: 11, weight: .semibold))
                                 .lineLimit(1).truncationMode(.tail)
                         }
                     }
@@ -387,7 +405,8 @@ struct DockWidgetView: View {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(game.title).font(.system(size: 13, weight: .bold)).lineLimit(1)
-                    Text(game.meta).font(.system(size: 8.5, weight: .bold)).foregroundStyle(.secondary).lineLimit(1)
+                    if game.findingArt == true { findingArt }
+                    else { Text(game.meta).font(.system(size: 8.5, weight: .bold)).foregroundStyle(.secondary).lineLimit(1) }
                 }
                 Spacer(minLength: 6)
                 playButton(game)
@@ -402,6 +421,7 @@ struct DockWidgetView: View {
                 .frame(width: 76, height: 76)
                 .clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
             Text(game.title).font(.system(size: 11, weight: .bold)).lineLimit(2).multilineTextAlignment(.center)
+            if game.findingArt == true { findingArt }
             HStack(spacing: 8) {
                 if entry.games.count > 1 { arrow(-1) }
                 if entry.games.count > 1 { arrow(1) }
@@ -409,6 +429,14 @@ struct DockWidgetView: View {
         }
         .padding(10)
         .widgetURL(DockURL.launch(game))
+    }
+
+    /// Shown while the menu bar app looks up a game's art.
+    private var findingArt: some View {
+        HStack(spacing: 4) {
+            ProgressView().controlSize(.mini)
+            Text("Finding art…").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+        }
     }
 
     private var empty: some View {

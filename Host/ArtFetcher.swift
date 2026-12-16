@@ -12,6 +12,7 @@ struct ArtEntry: Codable {
     var source: String?         // which services the art came from, e.g. "steamgriddb+steam"
     var checked: Date
     var version: Int? = nil     // lookup version; older results are looked up again
+    var gridKey: Bool? = nil    // looked up with a SteamGridDB key; adding a key later looks the game up again
 }
 
 /// Gets box art, a logo cut-out, a background scene, a short description and a genre line for
@@ -20,12 +21,12 @@ struct ArtEntry: Codable {
 /// after each rescan for games without a cached result. Images stay in the support folder.
 /// Found art is used by default; a game can be set to keep its own titles.json art instead.
 @MainActor
-final class ArtFetcher {
+final class ArtFetcher: ObservableObject {
     static let shared = ArtFetcher()
 
     static var artDir: URL { DockPaths.supportDir.appendingPathComponent("found-art", isDirectory: true) }
     private static var indexURL: URL { artDir.appendingPathComponent("index.json") }
-    private static let retryMissingAfter: TimeInterval = 3 * 24 * 3600
+    private static let retryMissingAfter: TimeInterval = 6 * 3600
     private static let retryErrorAfter: TimeInterval = 10 * 60
 
     private static var keepURL: URL { artDir.appendingPathComponent("keep-custom.json") }
@@ -35,6 +36,20 @@ final class ArtFetcher {
     private var loaded = false
     private var inFlight = Set<String>()
     private var lastError: [String: Date] = [:]
+
+    /// Names of the games being looked up right now (shown in the menu and on the widget).
+    @Published private(set) var lookingUp: [String] = []
+    /// What the last lookup found, e.g. "Art found for 2 games; none for Mario Tennis Fever".
+    @Published private(set) var summary: String?
+
+    func isLookingUp(_ id: String) -> Bool { inFlight.contains(id) }
+
+    /// Where a game's art came from, for the menu: "SteamGridDB", "Steam + Wikipedia", ….
+    func sourceLabel(_ source: String?) -> String? {
+        guard let source, !source.isEmpty else { return nil }
+        let names = ["steamgriddb": "SteamGridDB", "steam": "Steam", "wikipedia": "Wikipedia"]
+        return source.split(separator: "+").map { names[String($0)] ?? String($0) }.joined(separator: " + ")
+    }
 
     // MARK: Keeping custom art (hidden: Option-click the menu bar icon)
 
@@ -71,6 +86,15 @@ final class ArtFetcher {
         return FileManager.default.fileExists(atPath: p) ? p : nil
     }
 
+    /// Forgets every result and looks all games up again.
+    func lookUpAllAgain() {
+        loadIndex()
+        index.removeAll()
+        lastError.removeAll()
+        saveIndex()
+        GameLibrary.shared.rescan()
+    }
+
     /// Forgets games that found nothing, so the next rescan looks again.
     func retryMissing() {
         loadIndex()
@@ -103,38 +127,64 @@ final class ArtFetcher {
     func fetchMissing(_ wanted: [(id: String, name: String)]) {
         loadIndex()
         let now = Date()
+        let hasGridKey = ArtLookup.steamGridDBKey() != nil
         let todo = wanted.filter { w in
             if inFlight.contains(w.id) { return false }
             if let t = lastError[w.id], now.timeIntervalSince(t) < Self.retryErrorAfter { return false }
             guard let e = index[w.id], e.name == w.name else { return true }
             if e.version ?? 1 < ArtLookup.version { return true }               // looked up by an older build
+            if hasGridKey && e.gridKey != true { return true }                  // a SteamGridDB key was added since
             let found = e.box != nil || e.hero != nil || e.background != nil
             if found { return path(e.box) == nil && path(e.hero) == nil && path(e.background) == nil }   // files deleted
             return now.timeIntervalSince(e.checked) > Self.retryMissingAfter
         }
         guard !todo.isEmpty else { return }
         todo.forEach { inFlight.insert($0.id) }
+        lookingUp.append(contentsOf: todo.map(\.name))
+        summary = nil
         let dir = Self.artDir
         Task.detached(priority: .utility) {
-            var changed = false
+            var foundNames: [String] = [], missedNames: [String] = [], offline = false
             for w in todo {
                 let result = await ArtLookup.find(id: w.id, name: w.name, dir: dir)
                 let gotSomething = await MainActor.run { () -> Bool in
                     let fetcher = ArtFetcher.shared
                     fetcher.inFlight.remove(w.id)
+                    if let i = fetcher.lookingUp.firstIndex(of: w.name) { fetcher.lookingUp.remove(at: i) }
                     switch result {
                     case .found(let e), .missing(let e):
                         fetcher.index[w.id] = e
                         fetcher.saveIndex()
-                        return e.box != nil || e.hero != nil || e.background != nil || e.desc != nil
+                        return e.box != nil || e.hero != nil || e.background != nil
                     case .networkError:
                         fetcher.lastError[w.id] = Date()
                         return false
                     }
                 }
-                if gotSomething { changed = true }
+                if case .networkError = result { offline = true }
+                else if gotSomething { foundNames.append(w.name) } else { missedNames.append(w.name) }
             }
-            if changed { await MainActor.run { GameLibrary.shared.rescan() } }
+            let (foundList, missedList, wasOffline) = (foundNames, missedNames, offline)
+            await MainActor.run {
+                let fetcher = ArtFetcher.shared
+                let foundNames = foundList, missedNames = missedList, offline = wasOffline
+                var parts: [String] = []
+                if !foundNames.isEmpty {
+                    parts.append(foundNames.count == 1 ? "Art found for \(foundNames[0])"
+                                                       : "Art found for \(foundNames.count) games")
+                }
+                if !missedNames.isEmpty {
+                    let list = missedNames.prefix(3).joined(separator: ", ") + (missedNames.count > 3 ? " and more" : "")
+                    parts.append("none found for \(list)")
+                }
+                if offline { parts.append("couldn't reach the art sites, will retry") }
+                if !parts.isEmpty {
+                    let text = parts.joined(separator: "; ")
+                    fetcher.summary = text.prefix(1).uppercased() + text.dropFirst()
+                }
+                // Always rescan, so the menu and widget drop their "Finding art…" notes.
+                GameLibrary.shared.rescan()
+            }
         }
     }
 }
@@ -145,7 +195,7 @@ enum ArtLookup {
 
     // Wikimedia asks every client to say who it is; this names the app, nothing about the user.
     /// Bump when the lookup gains something, so cached results are looked up again once.
-    static let version = 2
+    static let version = 3
 
     static let userAgent = "RecompDock/1.0 (https://github.com/driajvec/RecompDock)"
 
@@ -161,6 +211,7 @@ enum ArtLookup {
         let safe = id.replacingOccurrences(of: "[^A-Za-z0-9._-]", with: "_", options: .regularExpression)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var entry = ArtEntry(name: name, checked: Date(), version: version)
+        entry.gridKey = steamGridDBKey() != nil
         var sources: [String] = []
         var reachedAnything = false
 
@@ -238,6 +289,13 @@ enum ArtLookup {
         var t = s.replacingOccurrences(of: "[™®©]", with: "", options: .regularExpression)
         t = t.replacingOccurrences(of: "\\s*[\\(\\[][^\\)\\]]*[\\)\\]]", with: "", options: .regularExpression)
         t = t.replacingOccurrences(of: "[_]+", with: " ", options: .regularExpression)
+        // A file-style name with no spaces: "MarioTennisFever" → "Mario Tennis Fever".
+        if !t.contains(" ") {
+            t = t.replacingOccurrences(of: "([a-z])([A-Z0-9])", with: "$1 $2", options: .regularExpression)
+        }
+        // Words a build adds to the name: "Mario Tennis Fever Recomp", "… macOS", "… NX".
+        t = t.replacingOccurrences(of: "(?i)\\s+(recomp(iled)?|native|port|macos|nx)$", with: "",
+                                   options: .regularExpression)
         t = t.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
         return t.trimmingCharacters(in: .whitespaces)
     }
@@ -348,33 +406,67 @@ enum ArtLookup {
 
     struct WikiHit { var image: URL?; var extract: String?; var description: String? }
 
+    /// .none: not reached. .some(nil): reached, no article for this game.
+    /// Tries the article named exactly like the game first, then a search.
     static func wikipedia(_ name: String) async -> WikiHit?? {
-        var c = URLComponents(string: "https://en.wikipedia.org/w/api.php")!
-        c.queryItems = [
-            .init(name: "action", value: "query"), .init(name: "format", value: "json"),
-            .init(name: "formatversion", value: "2"), .init(name: "redirects", value: "1"),
-            .init(name: "generator", value: "search"), .init(name: "gsrsearch", value: "\(name) video game"),
-            .init(name: "gsrlimit", value: "6"),
-            .init(name: "prop", value: "pageimages|extracts|description"),
-            .init(name: "piprop", value: "original"), .init(name: "pilicense", value: "any"),
-            .init(name: "exintro", value: "1"), .init(name: "explaintext", value: "1"),
-            .init(name: "exsentences", value: "2"), .init(name: "exlimit", value: "max"),
-        ]
-        guard let json = await getJSON(c.url!) as? [String: Any] else { return .none }   // not reached
-        let pages = ((json["query"] as? [String: Any])?["pages"] as? [[String: Any]] ?? [])
-            .sorted { ($0["index"] as? Int ?? 99) < ($1["index"] as? Int ?? 99) }
+        func query(_ extra: [URLQueryItem]) async -> [[String: Any]]? {
+            var c = URLComponents(string: "https://en.wikipedia.org/w/api.php")!
+            c.queryItems = [
+                .init(name: "action", value: "query"), .init(name: "format", value: "json"),
+                .init(name: "formatversion", value: "2"), .init(name: "redirects", value: "1"),
+                .init(name: "prop", value: "pageimages|extracts|description"),
+                .init(name: "piprop", value: "original|thumbnail"), .init(name: "pithumbsize", value: "900"),
+                .init(name: "pilicense", value: "any"),
+                .init(name: "exintro", value: "1"), .init(name: "explaintext", value: "1"),
+                .init(name: "exsentences", value: "2"), .init(name: "exlimit", value: "max"),
+            ] + extra
+            guard let json = await getJSON(c.url!) as? [String: Any] else { return nil }
+            return ((json["query"] as? [String: Any])?["pages"] as? [[String: Any]] ?? [])
+                .filter { $0["missing"] == nil }
+                .sorted { ($0["index"] as? Int ?? 99) < ($1["index"] as? Int ?? 99) }
+        }
         let want = norm(name)
-        let page = pages.first { p in
-            let title = (p["title"] as? String ?? "")
-                .replacingOccurrences(of: "\\s*\\([^)]*\\)$", with: "", options: .regularExpression)
-            let what = (p["description"] as? String ?? "").lowercased()
-            return norm(title) == want && what.contains("game")
+        func isGame(_ p: [String: Any]) -> Bool {
+            let what = ((p["description"] as? String ?? "") + " " + (p["extract"] as? String ?? "")).lowercased()
+            return what.contains("game")
+        }
+        func titleNorm(_ p: [String: Any]) -> String {
+            norm((p["title"] as? String ?? "").replacingOccurrences(of: "\\s*\\([^)]*\\)$", with: "", options: .regularExpression))
+        }
+
+        // 1. The article titled like the game, or "<name> (video game)".
+        guard let direct = await query([.init(name: "titles", value: "\(name) (video game)|\(name)")]) else { return .none }
+        var page = direct.first { isGame($0) && titleNorm($0) == want }
+        // 2. A search, taking an exact title first, then a close one ("Mario Tennis Fever" vs "Mario Tennis: Fever").
+        if page == nil, let found = await query([
+            .init(name: "generator", value: "search"), .init(name: "gsrsearch", value: "\(name) video game"),
+            .init(name: "gsrlimit", value: "8"),
+        ]) {
+            page = found.first { isGame($0) && titleNorm($0) == want }
+                ?? found.first { p in
+                    let t = titleNorm(p)
+                    return isGame(p) && t.count >= 6 && (t.hasPrefix(want) || want.hasPrefix(t))
+                }
         }
         guard let page else { return .some(nil) }
         var image: URL?
-        if let src = (page["original"] as? [String: Any])?["source"] as? String,
-           !src.lowercased().hasSuffix(".svg"), !src.lowercased().hasSuffix(".gif") {
-            image = URL(string: src)
+        for key in ["original", "thumbnail"] where image == nil {
+            if let src = (page[key] as? [String: Any])?["source"] as? String,
+               !src.lowercased().hasSuffix(".svg"), !src.lowercased().hasSuffix(".gif") {
+                image = URL(string: src)
+            }
+        }
+        // No lead image: take the first picture in the article that isn't an icon or a logo.
+        if image == nil, let title = page["title"] as? String, let files = await query([
+            .init(name: "generator", value: "images"), .init(name: "titles", value: title), .init(name: "gimlimit", value: "20"),
+            .init(name: "prop", value: "imageinfo"), .init(name: "iiprop", value: "url"),
+        ]) {
+            let pick = files.first { f in
+                let t = (f["title"] as? String ?? "").lowercased()
+                return (t.hasSuffix(".jpg") || t.hasSuffix(".jpeg") || t.hasSuffix(".png"))
+                    && !["icon", "logo", "symbol", "flag", "commons", "wiki", "edit"].contains { t.contains($0) }
+            }
+            if let u = ((pick?["imageinfo"] as? [[String: Any]])?.first?["url"] as? String) { image = URL(string: u) }
         }
         let extract = (page["extract"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         let desc = (page["description"] as? String).flatMap { $0.count <= 40 ? $0 : nil }

@@ -43,7 +43,9 @@ Each game gets box art, a logo cut-out, a background scene, a short description 
 - **Steam store**, no key: the 600×900 library cover, the transparent logo (shown as the large widget's cut-out), the wide library background, the short description, genres and year. Only an exact name match is used, so a soundtrack or DLC is never picked.
 - **Wikipedia**, no key, for games that aren't on Steam (Nintendo's own games, for example): the cover from the game's article and its first two sentences.
 
-Images are saved in the `found-art` folder inside the settings folder (apart from your own art) and stay on your Mac. A game that finds nothing is tried again after three days, or straight away with **Look Up Missing Artwork** in the menu.
+Images are saved in the `found-art` folder inside the settings folder (apart from your own art) and stay on your Mac. A game that finds nothing is tried again after six hours, or straight away from the menu's **Artwork** submenu (**Look Up Missing Artwork**, or **Look Up All Artwork Again**). Adding a SteamGridDB key later looks every game up again by itself.
+
+You can see the lookup as it happens: the menu shows "Looking up art for …" and then what was found and what wasn't, each game in the menu has a second line saying where its art came from (SteamGridDB, Steam, Wikipedia, Your art, or No art found online), and the widget shows "Finding art…" on a game while it's being looked up.
 
 Found art is used even for games that have their own art in `titles.json`; your text (title, meta, description) still wins. Your own art files are never changed. To go back to your own art for a game and keep it:
 
@@ -53,6 +55,10 @@ Found art is used even for games that have their own art in `titles.json`; your 
 If the Option menu doesn't appear, `defaults write io.github.driajvec.recompdock showArtworkMenu -bool YES` shows it all the time.
 
 The art belongs to the game publishers and artists and is used here only for display on your own Mac; Steam's store data comes under Valve's Steam terms, SteamGridDB under its own terms, and Wikipedia text is CC BY-SA. RecompDock doesn't ship or share any of it.
+
+## Rotation
+
+The widget moves to the next game every 12 seconds by itself. The arrows and icons still pick a game, and rotation carries on from there. Turn it off with **Artwork → Rotate Games in Widget** in the menu.
 
 ## Your own titles and artwork
 

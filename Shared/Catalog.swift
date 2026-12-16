@@ -11,12 +11,15 @@ struct DockGame: Codable, Hashable, Identifiable {
     var backgroundPath: String?   // optional wide scene drawn behind the widget
     var meta: String
     var desc: String
+    var artSource: String? = nil  // where the art came from, shown in the menu: "Steam", "Your art", …
+    var findingArt: Bool? = nil   // true while the menu bar app is looking up this game's art
 }
 
 struct DockCatalog: Codable {
     var updated: Date
     var gamesFolder: String?
     var games: [DockGame]
+    var rotateSeconds: Double? = nil   // the widget moves to the next game this often; 0 turns it off
 }
 
 /// Optional local metadata, read from `titles.json` in the support folder.

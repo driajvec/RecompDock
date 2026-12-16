@@ -32,6 +32,7 @@ struct MenuContent: View {
     @ObservedObject private var compiler = Compiler.shared
     @ObservedObject private var updates = UpdateChecker.shared
     @ObservedObject private var steam = SteamSync.shared
+    @ObservedObject private var art = ArtFetcher.shared
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some View {
@@ -39,8 +40,18 @@ struct MenuContent: View {
             Text("No games in \(DockPaths.display(library.gamesFolder.path))")
         } else {
             ForEach(library.games) { game in
-                Button(game.title) { library.launch(game) }
+                Button { library.launch(game) } label: {
+                    Text(game.title)
+                    // Second line: where this game's art came from, or that it's being looked up.
+                    Text(game.findingArt == true ? "Finding art…" : (game.artSource ?? ""))
+                }
             }
+        }
+        if !art.lookingUp.isEmpty {
+            Text(art.lookingUp.count == 1 ? "Looking up art for \(art.lookingUp[0])…"
+                                          : "Looking up art for \(art.lookingUp.count) games…")
+        } else if let s = art.summary {
+            Text(s)
         }
         Divider()
         // Pick a .nup and the build runs on its own; the finished app lands in the games folder.
@@ -85,7 +96,13 @@ struct MenuContent: View {
         Divider()
         Button("Rescan") { library.rescan() }
             .keyboardShortcut("r")
-        Button("Look Up Missing Artwork") { ArtFetcher.shared.retryMissing() }
+        Menu("Artwork") {
+            Button("Look Up Missing Artwork") { ArtFetcher.shared.retryMissing() }
+            Button("Look Up All Artwork Again") { ArtFetcher.shared.lookUpAllAgain() }
+            Divider()
+            Toggle("Rotate Games in Widget", isOn: Binding(get: { library.widgetRotates },
+                                                           set: { library.widgetRotates = $0 }))
+        }
         // Hidden: hold Option while opening the menu (or set the showArtworkMenu default) to switch a
         // game back to its own titles.json art and keep it there.
         if (NSEvent.modifierFlags.contains(.option) || UserDefaults.standard.bool(forKey: "showArtworkMenu")),

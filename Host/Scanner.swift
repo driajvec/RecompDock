@@ -11,6 +11,12 @@ final class GameLibrary: ObservableObject {
     /// Games that have their own art in titles.json, for the hidden "Keep My Custom Art" toggles.
     @Published private(set) var gamesWithCustomArt = Set<String>()
 
+    /// The widget moves through the games by itself unless this is turned off in the menu.
+    var widgetRotates: Bool {
+        get { UserDefaults.standard.object(forKey: "widgetRotates") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "widgetRotates"); objectWillChange.send(); rescan() }
+    }
+
     private var watcher: DispatchSourceFileSystemObject?
     private var pendingRescan: DispatchWorkItem?
 
@@ -110,6 +116,13 @@ final class GameLibrary: ObservableObject {
             let hasOwnArt = own.box != nil || own.hero != nil || own.background != nil
             let useOwn = keepCustom && hasOwnArt
 
+            let fetchedAny = fetched.box != nil || fetched.hero != nil || fetched.background != nil
+            let artSource: String
+            if useOwn || (!fetchedAny && hasOwnArt) { artSource = "Your art" }
+            else if fetchedAny { artSource = ArtFetcher.shared.sourceLabel(art?.source) ?? "Found online" }
+            else if art != nil { artSource = "No art found online" }
+            else { artSource = "Art not looked up yet" }
+
             let iconPath = own.icon ?? exportIcon(for: url, id: bundleID)
             let version = info["CFBundleShortVersionString"] as? String
             found.append(DockGame(
@@ -121,13 +134,19 @@ final class GameLibrary: ObservableObject {
                 heroPath: useOwn ? (own.hero ?? fetched.hero) : (fetched.hero ?? own.hero),
                 backgroundPath: useOwn ? (own.background ?? fetched.background) : (fetched.background ?? own.background),
                 meta: override?.meta ?? art?.meta ?? (version.map { "VERSION \($0)" } ?? ""),
-                desc: override?.desc ?? art?.desc ?? ""))
+                desc: override?.desc ?? art?.desc ?? "",
+                artSource: artSource))
             if hasOwnArt { customArtIDs.insert(bundleID) }
         }
         found.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
 
+        // Start lookups first, so games being looked up show "Finding art…" in the menu and widget.
+        ArtFetcher.shared.fetchMissing(wantArt)
+        for i in found.indices where ArtFetcher.shared.isLookingUp(found[i].id) { found[i].findingArt = true }
+
         do {
-            try DockCatalogStore.save(DockCatalog(updated: Date(), gamesFolder: folder.path, games: found))
+            try DockCatalogStore.save(DockCatalog(updated: Date(), gamesFolder: folder.path, games: found,
+                                                  rotateSeconds: widgetRotates ? 12 : 0))
         } catch {
             problems.append("Could not save catalog: \(error.localizedDescription)")
         }
@@ -137,7 +156,6 @@ final class GameLibrary: ObservableObject {
         }
         gamesWithCustomArt = customArtIDs
         WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)
-        ArtFetcher.shared.fetchMissing(wantArt)
         SteamSync.shared.gamesChanged(found)
     }
 
