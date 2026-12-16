@@ -14,7 +14,7 @@ It's for natively recompiled Switch and Switch 2 games. It doesn't include or do
 
 The widget comes in small, medium, large and extra large. In the extra large one you can step through the games with the arrows.
 
-Each game is tagged **Switch** or **Switch 2** by itself, from the title ID nxnative writes into the app. The menu's **Show** submenu (All / Switch 2 / Switch) picks which games the menu and widget show, and the small label in the widget's corner does the same with a tap.
+Each game is tagged **Switch** or **Switch 2** by itself, from the title ID nxnative writes into the app. A Nintendo Switch 2 Edition counts as Switch 2 even when it's packed under its Switch title ID: RecompDock also looks for the Switch 2 program inside the app, how RecompDock built it, and a `.nup` for it in your game files folder. The menu's **Show** submenu (All / Switch 2 / Switch) picks which games the menu and widget show, and the small label in the widget's corner does the same with a tap.
 
 ## Install
 

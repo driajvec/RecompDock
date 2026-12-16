@@ -82,6 +82,9 @@ final class GameLibrary: ObservableObject {
         let fm = FileManager.default
         try? fm.createDirectory(at: DockPaths.iconsDir, withIntermediateDirectories: true)
 
+        // The game files folder, read once: a game whose files there are a .nup is a Switch 2 game.
+        let gameFiles = BuildInput.find(in: RecompSettings.load().gameFilesURL)
+
         var appURLs: [URL] = []
         if !fm.fileExists(atPath: folder.path) {
             problems.append("Games folder not found: \(DockPaths.display(folder.path))")
@@ -184,7 +187,9 @@ final class GameLibrary: ObservableObject {
             // and uses it in its default bundle ID (org.nxnative.<title ID>).
             let titleID = (info["DMTitleID"] as? String)
                 ?? (bundleID.lowercased().hasPrefix("org.nxnative.") ? String(bundleID.dropFirst("org.nxnative.".count)) : nil)
-            let system = override?.system.flatMap(GameSystem.parse) ?? titleID.flatMap(GameSystem.fromTitleID)
+            let system = override?.system.flatMap(GameSystem.parse)
+                ?? SystemCheck.system(app: url, info: info, titleID: titleID,
+                                      title: override?.title ?? displayName, gameFiles: gameFiles)
             found.append(DockGame(
                 id: bundleID,
                 title: override?.title ?? displayName,
@@ -360,5 +365,67 @@ final class GameLibrary: ObservableObject {
         default:
             rescan()
         }
+    }
+}
+
+// MARK: - Switch or Switch 2
+
+/// Tells a Switch 2 game from a Switch game with nothing to set. The title ID alone isn't enough:
+/// a Nintendo Switch 2 Edition can be packed under its Switch 1 title ID (0100…), for example when
+/// the game starts in its Switch 1 program, so any sign of Switch 2 in the app or its files wins.
+enum SystemCheck {
+    static func system(app: URL, info: [String: Any], titleID: String?, title: String,
+                       gameFiles: [BuildInput]) -> GameSystem? {
+        let fromID = titleID.flatMap(GameSystem.fromTitleID)
+        if fromID == .switch2 { return .switch2 }
+        if switch2InApp(app, info: info) { return .switch2 }
+        if let r = BuildRecords.latest(for: app.path) {
+            if let s = r.system.flatMap(GameSystem.init(rawValue:)), s == .switch2 { return .switch2 }
+            if r.system == nil, isSwitch2Files(URL(fileURLWithPath: r.nupPath)) { return .switch2 }
+        }
+        // Its files in the game files folder: only .nup files (Switch 2 dumps) match the game.
+        let words = UpdateChecker.keywords(for: title)
+        if !words.isEmpty {
+            let mine = gameFiles.filter { i in
+                let n = i.name.lowercased()
+                return words.allSatisfy { n.contains($0) }
+            }
+            if !mine.isEmpty, mine.allSatisfy({ $0.system == .switch2 }) { return .switch2 }
+        }
+        return fromID
+    }
+
+    /// What nxnative puts in a Switch 2 Edition's app: the other program's game files beside its own,
+    /// a game profile naming a Switch 2 (04…) program, or "Switch 2" in the game's name.
+    static func switch2InApp(_ app: URL, info: [String: Any]) -> Bool {
+        let fm = FileManager.default
+        let contents = app.appendingPathComponent("Contents")
+        if fm.fileExists(atPath: contents.appendingPathComponent("PlugIns/GameDataPrograms.bundle").path)
+            || fm.fileExists(atPath: contents.appendingPathComponent("Resources/romfs_programs").path) { return true }
+        for key in ["CFBundleDisplayName", "CFBundleName"] {
+            if let n = info[key] as? String, n.range(of: #"switch\s*2"#, options: [.regularExpression, .caseInsensitive]) != nil { return true }
+        }
+        let dm = contents.appendingPathComponent("Resources/dm")
+        var profiles = [dm.appendingPathComponent("game.tsv")]
+        for sub in (try? fm.contentsOfDirectory(atPath: dm.path)) ?? [] where sub.hasPrefix("p") {
+            profiles.append(dm.appendingPathComponent(sub).appendingPathComponent("game.tsv"))
+        }
+        let keys: Set<String> = ["title_id", "program_id", "programs", "program_of"]
+        for p in profiles {
+            guard let text = try? String(contentsOf: p, encoding: .utf8) else { continue }
+            for line in text.split(separator: "\n") {
+                let parts = line.split(separator: "\t", maxSplits: 1)
+                guard parts.count == 2, keys.contains(String(parts[0])) else { continue }
+                if String(parts[1]).range(of: #"(?<![0-9A-Fa-f])04[0-9A-Fa-f]{14}(?![0-9A-Fa-f])"#, options: .regularExpression) != nil { return true }
+            }
+        }
+        return false
+    }
+
+    /// A .nup, or a folder holding one.
+    static func isSwitch2Files(_ url: URL) -> Bool {
+        if url.pathExtension.lowercased() == "nup" { return true }
+        let inner = (try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []
+        return inner.contains { ($0 as NSString).pathExtension.lowercased() == "nup" }
     }
 }

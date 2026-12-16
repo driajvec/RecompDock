@@ -85,6 +85,8 @@ struct BuildRecord: Codable {
     var toolCommit: String?
     var toolCommitDate: Date?
     var builtAt: Date
+    /// "switch2" or "switch": the system of the files it was built from.
+    var system: String? = nil
 }
 
 enum BuildRecords {
@@ -507,7 +509,7 @@ final class Compiler: ObservableObject {
 
             let record = installed.map {
                 BuildRecord(appPath: $0.path, nupPath: nup.path, toolCommit: head?.commit,
-                            toolCommitDate: head?.date, builtAt: Date())
+                            toolCommitDate: head?.date, builtAt: Date(), system: input.system.rawValue)
             }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {

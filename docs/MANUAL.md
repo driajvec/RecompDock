@@ -99,7 +99,7 @@ The widget comes in four sizes:
 | **Extra large** | Step through your games with the arrows |
 
 - **Play** launches the game. (The widget asks the menu bar app to open it, so keep the menu bar app running.)
-- **🧪 Coming soon: Switch or Switch 2.** A small label in the corner (top right on the extra large widget, by the game's details on medium, next to the badge on large) says which games you're looking at: **All**, **Switch** or **Switch 2**. If you have games for both, tap it to switch. It follows the menu's **Show** choice, and the menu follows it.
+- **🧪 Coming soon: Switch or Switch 2.** A small label in the corner (top right on the extra large widget, by the game's details on medium, next to the badge on large) says which games you're looking at: **All**, **Switch** or **Switch 2**. If you have games for both, tap it to switch. It follows the menu's **Show** choice, and the menu follows it. Each game is tagged by itself; a Nintendo Switch 2 Edition counts as Switch 2.
 - The **circular-arrows button** next to Play checks whether the game has a worthwhile update. While it works, the button reads **Checking…**. See [Check for update](#6-check-for-update).
 
 **🧪 Coming soon: rotation.** The widget moves to the next game every 30 seconds. Click an arrow or an icon and it holds that game for a minute before carrying on. Turn it off under **Artwork → Rotate Games in Widget**.
