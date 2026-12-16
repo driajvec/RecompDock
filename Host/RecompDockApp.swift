@@ -97,6 +97,11 @@ struct MenuContent: View {
         Button("Rescan") { library.rescan() }
             .keyboardShortcut("r")
         Menu("Artwork") {
+            Button { CustomArt.open() } label: {
+                Text("Open Custom Art Folder")
+                Text("Art you put here always wins")
+            }
+            Divider()
             Button("Look Up Missing Artwork") { ArtFetcher.shared.retryMissing() }
             Button("Look Up All Artwork Again") { ArtFetcher.shared.lookUpAllAgain() }
             Button { ArtFetcher.shared.askForSteamGridDBKey() } label: {
@@ -108,7 +113,7 @@ struct MenuContent: View {
                                                            set: { library.widgetRotates = $0 }))
         }
         // Hidden: hold Option while opening the menu (or set the showArtworkMenu default) to switch a
-        // game with its own titles.json art over to the art found online.
+        // game with its own art (Custom Art folder or titles.json) over to the art found online.
         if (NSEvent.modifierFlags.contains(.option) || UserDefaults.standard.bool(forKey: "showArtworkMenu")),
            !library.gamesWithCustomArt.isEmpty {
             Menu("Use Found Art Instead") {

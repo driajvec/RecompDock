@@ -18,6 +18,7 @@ final class GameLibrary: ObservableObject {
     }
 
     private var watcher: DispatchSourceFileSystemObject?
+    private var customArtSignature = ""
     private var pendingRescan: DispatchWorkItem?
 
     private static let folderKey = "gamesFolder"
@@ -39,6 +40,7 @@ final class GameLibrary: ObservableObject {
     func start() {
         DockStatus.setChecking(nil)   // clear a check left over from a previous run
         watchFolder()
+        watchCustomArt()
         ArtFetcher.shared.startRetrying()
         rescan()
         Compiler.shared.refresh()
@@ -84,6 +86,8 @@ final class GameLibrary: ObservableObject {
         var seen = Set<String>()
         var wantArt: [(id: String, name: String)] = []
         var customArtIDs = Set<String>()
+        var seeds: [CustomArt.Seed] = []
+        let earlierArt = CustomArt.needsSeeding ? CustomArt.earlierArt() : [:]
         for url in appURLs {
             let bundle = Bundle(url: url)
             let info = bundle?.infoDictionary ?? [:]
@@ -104,22 +108,40 @@ final class GameLibrary: ObservableObject {
                 return fm.fileExists(atPath: r) ? r : nil
             }
 
-            // Your own art from titles.json comes first; art found online fills in whatever is missing.
-            // A game can be switched to found art from the hidden Option menu ("keepArt": true overrides that).
+            // Art in the Custom Art folder always wins, then your titles.json art, then art found online,
+            // each piece on its own. The hidden Option menu ("Use Found Art Instead") switches a game
+            // over to found art; "keepArt": true in titles.json overrides that.
             let lookupName = override?.title ?? displayName
             let art = ArtFetcher.shared.entry(for: bundleID, name: lookupName)
             let keepCustom = override?.keepArt == true || !ArtFetcher.shared.prefersFoundArt(bundleID)
             wantArt.append((bundleID, lookupName))
             let fetched = (box: ArtFetcher.shared.path(art?.box), hero: ArtFetcher.shared.path(art?.hero),
                            background: ArtFetcher.shared.path(art?.background))
-            let own = (icon: existing(override?.icon), box: existing(override?.box), hero: existing(override?.hero),
-                       background: existing(override?.background))
-            let hasOwnArt = own.box != nil || own.hero != nil || own.background != nil
+            let folderArt = CustomArt.art(title: override?.title ?? displayName, fileName: fileName, bundleID: bundleID)
+            let own = (icon: folderArt.icon ?? existing(override?.icon),
+                       box: folderArt.box ?? existing(override?.box),
+                       hero: folderArt.logo ?? existing(override?.hero),
+                       background: folderArt.background ?? existing(override?.background))
+            let hasOwnArt = own.icon != nil || own.box != nil || own.hero != nil || own.background != nil
             let useOwn = keepCustom && hasOwnArt
+            if CustomArt.needsSeeding {
+                var shown: [String: String] = [:]
+                if let p = existing(override?.icon) { shown["icon"] = p }
+                if let p = useOwn ? (own.box ?? fetched.box) : (fetched.box ?? own.box) { shown["box"] = p }
+                if let p = useOwn ? (own.hero ?? fetched.hero) : (fetched.hero ?? own.hero) { shown["logo"] = p }
+                if let p = useOwn ? (own.background ?? fetched.background) : (fetched.background ?? own.background) {
+                    shown["background"] = p
+                }
+                let all = [existing(override?.box), existing(override?.hero), existing(override?.background),
+                           fetched.box, fetched.hero, fetched.background].compactMap { $0 }
+                    + (earlierArt[bundleID] ?? [])
+                seeds.append(.init(title: override?.title ?? displayName, id: bundleID, shown: shown,
+                                   others: all.filter { !shown.values.contains($0) }))
+            }
 
             let fetchedAny = fetched.box != nil || fetched.hero != nil || fetched.background != nil
             let artSource: String
-            if useOwn || (!fetchedAny && hasOwnArt) { artSource = "Your art" }
+            if useOwn || (!fetchedAny && hasOwnArt) { artSource = folderArt.isEmpty ? "Your art" : "Custom Art folder" }
             else if fetchedAny { artSource = ArtFetcher.shared.sourceLabel(art?.source) ?? "Found online" }
             else if let a = art { artSource = "No art found online for \u{201C}\(ArtLookup.cleanName(a.name))\u{201D}" }
             else { artSource = "Art not looked up yet" }
@@ -142,6 +164,13 @@ final class GameLibrary: ObservableObject {
             if hasOwnArt { customArtIDs.insert(bundleID) }
         }
         found.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+
+        // First run of the Custom Art folder: copy every game's current art into it before any
+        // lookup can replace found art, then scan again so the folder's art is used.
+        if CustomArt.needsSeeding, !found.isEmpty {
+            CustomArt.seed(seeds)
+            DispatchQueue.main.async { [weak self] in self?.rescan() }
+        }
 
         // Start lookups first, so games being looked up show "Finding art…" in the menu and widget.
         ArtFetcher.shared.fetchMissing(wantArt)
@@ -227,6 +256,21 @@ final class GameLibrary: ObservableObject {
         src.setCancelHandler { close(fd) }
         src.resume()
         watcher = src
+    }
+
+    /// Checks the Custom Art folder every 15 seconds and rescans when an image is added, removed or replaced.
+    private func watchCustomArt() {
+        customArtSignature = CustomArt.signature()
+        Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                let lib = GameLibrary.shared
+                let now = CustomArt.signature()
+                if now != lib.customArtSignature {
+                    lib.customArtSignature = now
+                    lib.scheduleRescan()
+                }
+            }
+        }
     }
 
     private func scheduleRescan() {

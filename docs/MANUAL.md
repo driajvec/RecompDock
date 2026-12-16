@@ -122,7 +122,7 @@ Click the RecompDock icon in the menu bar for:
 | **Open at Login** | Starts RecompDock when you log in |
 | **Quit RecompDock** | Quits the app (the widget stops launching games until you open it again) |
 
-🧪 Coming soon, also in this menu: **Add Games to Steam**, **Keep Steam Up to Date**, and an **Artwork** submenu.
+🧪 Coming soon, also in this menu: **Add Games to Steam**, **Keep Steam Up to Date**, and an **Artwork** submenu (**Open Custom Art Folder**, **Look Up Missing Artwork**, **Look Up All Artwork Again**, **SteamGridDB Key…**, **Rotate Games in Widget**).
 
 ---
 
@@ -228,6 +228,27 @@ Each game shows its app icon and name. For nicer art or a description, create `t
 
 Save, then choose **Rescan**.
 
+### Custom Art folder 🧪 Coming soon
+
+The easiest way to pick your own art: drop images into the **Custom Art** folder. Choose **Artwork → Open Custom Art Folder** in the menu (it's `~/Library/Application Support/RecompDock/Custom Art`).
+
+- **One folder per game**, named like the game in the menu (the app's file name works too). Case doesn't matter.
+- **Name the images by what they are** (png, jpg, webp or heic):
+
+| File | What it's used for |
+|---|---|
+| `box` (or `cover`) | The portrait cover, and the game's icon in the widget's carousel |
+| `logo` (or `hero`) | The transparent logo shown over the art |
+| `background` (or `backdrop`) | The wide scene behind the widget |
+| `icon` | Only if you want a carousel icon other than the box art |
+
+For example: `Custom Art/Mario Tennis/box.png` and `Custom Art/Mario Tennis/background.jpg`.
+
+- **Art in this folder always wins** over art found online. Anything you leave out is filled in with found art.
+- **RecompDock never changes or deletes anything in it.** The only time it writes there is the first time it runs with this feature: it copies the art every game shows right then (your own art, the art it found, and any earlier art still on your Mac) into the folder, so nothing you like is lost. Earlier art it isn't using goes in each game's **Other Art** folder; move a file up a level and rename it to use it.
+- Changes show in the widget within about 15 seconds. No Rescan needed.
+- **To go back to found art** for a game, move its files (or its whole folder) out of Custom Art. Or hold **Option** while clicking the menu bar icon and tick the game under **Use Found Art Instead**.
+
 ### Art found for you 🧪 Coming soon
 
 RecompDock looks up box art, a logo, a background, a short description and a genre line for every game by itself. It checks, in order:
@@ -236,11 +257,12 @@ RecompDock looks up box art, a logo, a background, a short description and a gen
 2. **Steam store**, no key needed (exact name matches only, so it never grabs a soundtrack or DLC)
 3. **Wikipedia**, for games that aren't on Steam, like Nintendo's
 
-**Adding a SteamGridDB key (optional):** get a free key at steamgriddb.com under **Preferences → API**, and save it in a file named `steamgriddb.key` in your settings folder. Every game is looked up again on its own.
+**Adding a SteamGridDB key (optional):** choose **Artwork → SteamGridDB Key…** in the menu, click **Get a Free Key…** (sign in at steamgriddb.com, then **Preferences → API**), paste the key and click **Save**. RecompDock checks the key and looks every game up again on its own. The menu shows whether a key is set.
 
 - You can watch it work: the menu shows **Looking up art for …**, each game shows where its art came from, and the widget shows **Finding art…** while it looks.
 - Nothing found? It tries again after six hours, or right away with **Artwork → Look Up Missing Artwork**.
-- **Your own art always comes first.** Found art only fills gaps. To use found art for a game that has its own, hold **Option** while clicking the menu bar icon and tick the game under **Use Found Art Instead**. Add `"keepArt": true` in `titles.json` to always keep yours.
+- **Your own art always comes first**: the Custom Art folder, then `titles.json`. Found art only fills gaps. To use found art for a game that has its own, hold **Option** while clicking the menu bar icon and tick the game under **Use Found Art Instead**. Add `"keepArt": true` in `titles.json` to always keep yours.
+- `found-art/lookup.log` in your settings folder lists each lookup step by step, so a miss can be explained.
 
 Found images are saved in the `found-art` folder in your settings folder and stay on your Mac. The art belongs to its publishers and artists and is shown only on your own Mac.
 

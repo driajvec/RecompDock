@@ -57,9 +57,15 @@ Each game gets box art, a logo cut-out, a background scene, a short description 
 
 Images are saved in the `found-art` folder inside the settings folder (apart from your own art) and stay on your Mac. A game that finds nothing is tried again each time RecompDock starts and after six hours, or straight away from the menu's **Artwork** submenu (**Look Up Missing Artwork**, or **Look Up All Artwork Again**). Adding a SteamGridDB key later looks every game up again by itself.
 
-`found-art/lookup.log` lists each lookup step by step (the name searched, what Steam and Wikipedia answered), so a miss can be explained. You can see the lookup as it happens: the menu shows "Looking up art for …" and then what was found and what wasn't, each game in the menu has a second line saying where its art came from (SteamGridDB, Steam, Wikipedia, Your art, or No art found online), and the widget shows "Finding art…" on a game while it's being looked up.
+`found-art/lookup.log` lists each lookup step by step (the name searched, what Steam and Wikipedia answered), so a miss can be explained. You can see the lookup as it happens: the menu shows "Looking up art for …" and then what was found and what wasn't, each game in the menu has a second line saying where its art came from (SteamGridDB, Steam, Wikipedia, Custom Art folder, Your art, or No art found online), and the widget shows "Finding art…" on a game while it's being looked up.
 
-Your own art in `titles.json` comes first. Found art fills in only what's missing (a game with no art of its own, or a missing background or logo). Each game's box art is also its icon in the widget's carousel. To show the found art for a game that has its own:
+### Custom Art folder
+
+Choose **Artwork → Open Custom Art Folder** (`~/Library/Application Support/RecompDock/Custom Art`). Make one folder per game, named like the game in the menu (or its app's file name), and put in any of `box` (or `cover`), `logo` (or `hero`), `background` (or `backdrop`) and `icon`, as png, jpg, webp or heic. For example `Custom Art/Mario Tennis/box.png`. Art in this folder always wins over found art and `titles.json`; anything left out is filled in. Changes show within about 15 seconds.
+
+RecompDock never changes or deletes anything in this folder. The one exception is its first run with this feature, when it copies the art each game shows right then (plus any earlier art still on the Mac, into each game's `Other Art` folder, which isn't used) so nothing is lost. To go back to found art for a game, move its files out of the folder, or use **Use Found Art Instead** below.
+
+Your own art (the Custom Art folder, then `titles.json`) comes first. Found art fills in only what's missing (a game with no art of its own, or a missing background or logo). Each game's box art is also its icon in the widget's carousel. To show the found art for a game that has its own:
 
 - hold **Option** while clicking the menu bar icon and tick the game under **Use Found Art Instead**. `"keepArt": true` in `titles.json` always keeps your art.
 
