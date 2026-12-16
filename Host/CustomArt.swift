@@ -226,7 +226,7 @@ enum CustomArt {
             }
             if (try? fm.moveItem(at: f, to: dest)) != nil { changed += 1 }
         }
-        let yourData = yours.mapValues { fm.contents(atPath: $0) }
+        let yourData = yours.compactMapValues { fm.contents(atPath: $0) }
 
         for f in images() {
             guard let data = try? Data(contentsOf: f) else { continue }
