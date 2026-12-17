@@ -272,7 +272,7 @@ final class Compiler: ObservableObject {
     }
 
     /// A rebuild names the file or folder a game was built from.
-    func compile(_ url: URL, updateToolFirst: Bool = false) {
+    func compile(_ url: URL, updateToolFirst: Bool = true) {
         guard let input = input(for: url) else {
             lastResult = "\(url.deletingPathExtension().lastPathComponent) isn't in your game files folder any more."
             return
@@ -281,7 +281,9 @@ final class Compiler: ObservableObject {
     }
 
     /// Picking a game from the menu lands here; the build starts straight away (or after the one running).
-    func compile(_ input: BuildInput, updateToolFirst: Bool = false) {
+    /// The recomp tool is brought up to date first (nxnative fixes build problems almost daily); a copy with
+    /// your own changes is left as it is.
+    func compile(_ input: BuildInput, updateToolFirst: Bool = true) {
         let settings = RecompSettings.load()
         guard let cmd = settings.buildCommand, !cmd.isEmpty else {
             writeStarterSettings()

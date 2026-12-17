@@ -180,7 +180,7 @@ You shouldn't have to babysit a build. RecompDock handles these on its own:
 - **Missing Metal Toolchain.** It downloads it (`xcodebuild -downloadComponent MetalToolchain`) and carries on.
 - **A newer Metal compiler than the tool was tested with.** It allows it (`--allow-other-metal` for nxnative) and lets you know small graphics glitches are possible.
 - **The tool isn't on a branch.** When updating the tool it switches to `updateBranch` first. If you've made your own edits to the tool, it leaves them alone.
-- **An out-of-date tool.** If a build fails (for a reason other than disk space) and a newer tool is out, it updates the tool and tries once more.
+- **An out-of-date tool.** Before each build it brings the recomp tool up to date (a copy with your own changes is left as it is), so builds get nxnative's latest fixes.
 
 Build logs live in `~/Library/Logs/RecompDock`.
 
