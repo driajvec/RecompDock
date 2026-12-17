@@ -44,7 +44,11 @@ private func select(_ index: Int, in games: [DockGame]) {
 
 // MARK: - Images (downsampled so the extension stays well under its memory limit)
 
-private let imageCache = NSCache<NSString, NSImage>()
+private let imageCache: NSCache<NSString, NSImage> = {
+    let c = NSCache<NSString, NSImage>()
+    c.countLimit = 40
+    return c
+}()
 
 private func downsampled(_ url: URL, maxPixels: Int) -> NSImage? {
     let key = "\(url.path)#\(maxPixels)" as NSString
@@ -63,15 +67,16 @@ private func downsampled(_ url: URL, maxPixels: Int) -> NSImage? {
 }
 
 private func image(at path: String?, maxPixels: Int) -> NSImage? {
-    guard let path else { return nil }
-    return downsampled(URL(fileURLWithPath: path), maxPixels: maxPixels)
+    // The menu bar app makes small copies of the art; a large original is never opened here.
+    guard let path, let url = WidgetArt.fileForWidget(path, maxPixels: maxPixels) else { return nil }
+    return downsampled(url, maxPixels: maxPixels)
 }
 
 extension DockGame {
-    func icon() -> NSImage? { image(at: iconPath, maxPixels: 256) }
-    func boxArt() -> NSImage? { image(at: boxPath, maxPixels: 300) }
-    func heroArt() -> NSImage? { image(at: heroPath, maxPixels: 620) }
-    func backgroundArt() -> NSImage? { image(at: backgroundPath, maxPixels: 900) }
+    func icon() -> NSImage? { image(at: iconPath, maxPixels: WidgetArt.iconPixels) }
+    func boxArt() -> NSImage? { image(at: boxPath, maxPixels: WidgetArt.boxPixels) }
+    func heroArt() -> NSImage? { image(at: heroPath, maxPixels: WidgetArt.heroPixels) }
+    func backgroundArt() -> NSImage? { image(at: backgroundPath, maxPixels: WidgetArt.backgroundPixels) }
 }
 
 // MARK: - Intents

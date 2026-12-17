@@ -219,6 +219,10 @@ final class GameLibrary: ObservableObject {
         ArtFetcher.shared.fetchMissing(wantArt)
         for i in found.indices where ArtFetcher.shared.isLookingUp(found[i].id) { found[i].findingArt = true }
 
+        // Widget-sized copies of the art, made before the widget is asked to reload: a full-size
+        // picture can push the widget past its memory limit and leave it stuck on its placeholder.
+        WidgetArt.prepare(found)
+
         do {
             try DockCatalogStore.save(DockCatalog(updated: Date(), gamesFolder: folder.path, games: found,
                                                   rotateSeconds: widgetRotates ? 30 : 0, show: show))
