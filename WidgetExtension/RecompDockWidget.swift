@@ -158,7 +158,9 @@ struct DockProvider: TimelineProvider {
         let n = now.games.count
         guard every > 0, n > 1 else {
             // The host app reloads timelines whenever the games folder changes; hourly refresh is a safety net.
-            completion(Timeline(entries: [now], policy: .after(Date().addingTimeInterval(3600))))
+            // With no games read (say, right after the Mac starts), look again in a minute instead.
+            let wait: TimeInterval = n == 0 ? 60 : 3600
+            completion(Timeline(entries: [now], policy: .after(Date().addingTimeInterval(wait))))
             return
         }
         let tapAt = defaults.double(forKey: lastTapKey)

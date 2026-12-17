@@ -68,6 +68,13 @@ final class GameLibrary: ObservableObject {
         rescan()
         Compiler.shared.refresh()
         Compiler.shared.cleanLeftovers()
+        // Right after the Mac starts, the widget service may not be ready for the first reload,
+        // so ask again a little later; the widget then draws without anyone touching it.
+        for delay in [30.0, 180.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)
+            }
+        }
     }
 
     // MARK: Scanning
